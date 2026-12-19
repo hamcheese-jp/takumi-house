@@ -130,7 +130,9 @@
   }
 
   // -------------------------------------------------------------------
-  // 1. Hand-drawn Watercolor Architectural Perspective Sketch
+  // 1. Hand-drawn Watercolor Architectural Isometric Perspective Sketch
+  //    Uses ONE exact 3D->2D projection (proj(x,y,z)) so EVERY wall, annex,
+  //    roof, solar panel, balcony, carport, car, and garden aligns 100%!
   // -------------------------------------------------------------------
   function drawPerspective(canvas, plan, bp, diag, styles) {
     const { ctx, w, h } = fitCanvas(canvas);
@@ -142,14 +144,16 @@
     const gd = plan.garden || "lawn";
     const pal = resolvePalette(bp, styles);
     const wallFront = pal.siding.color || "#f0ece3";
-    const wallSide = shadeHex(wallFront, -24);
+    const wallSide = shadeHex(wallFront, -26);
+    const wallTop = shadeHex(wallFront, 12);
     const roofCol = pal.roof.color || "#3f4b56";
+    const roofDark = shadeHex(roofCol, -22);
     const sashCol = pal.sash.color || "#2d3035";
 
     // Warm sketchbook paper + faint drafting grid
     const paper = ctx.createLinearGradient(0, 0, 0, h);
     paper.addColorStop(0, "#fdf9f1");
-    paper.addColorStop(1, "#f4ecdd");
+    paper.addColorStop(1, "#f3ebdc");
     ctx.fillStyle = paper;
     ctx.fillRect(0, 0, w, h);
 
@@ -158,313 +162,288 @@
     for (let gx = 0; gx < w; gx += 18) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
     for (let gy = 0; gy < h; gy += 18) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
 
-    // Watercolor sky wash
+    // Watercolor sky wash & horizon lawn
     const skyH = h * 0.72;
     const sky = ctx.createLinearGradient(0, 0, 0, skyH);
-    sky.addColorStop(0, "rgba(148, 198, 232, 0.55)");
-    sky.addColorStop(0.55, "rgba(210, 232, 244, 0.35)");
-    sky.addColorStop(1, "rgba(255, 246, 224, 0.08)");
+    sky.addColorStop(0, "rgba(148, 198, 232, 0.50)");
+    sky.addColorStop(0.6, "rgba(214, 234, 245, 0.30)");
+    sky.addColorStop(1, "rgba(255, 246, 224, 0.05)");
     ctx.fillStyle = sky;
-    ctx.fillRect(8, 8, w - 16, skyH - 8);
+    ctx.fillRect(6, 6, w - 12, skyH - 6);
 
-    // Sun & soft clouds
-    ctx.fillStyle = "rgba(252, 219, 130, 0.55)";
-    ctx.beginPath(); ctx.arc(w * 0.16, h * 0.22, Math.min(w, h) * 0.075, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "rgba(252, 219, 130, 0.52)";
+    ctx.beginPath(); ctx.arc(w * 0.14, h * 0.25, Math.min(w, h) * 0.068, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = "rgba(255,255,255,0.68)";
     const cloud = (cx, cy, s) => {
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 24 * s, 9 * s, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx - 12 * s, cy + 3 * s, 14 * s, 7 * s, 0, 0, Math.PI * 2);
-      ctx.ellipse(cx + 14 * s, cy + 3 * s, 16 * s, 7 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx, cy, 22 * s, 8 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - 11 * s, cy + 3 * s, 13 * s, 6 * s, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 12 * s, cy + 3 * s, 14 * s, 6 * s, 0, 0, Math.PI * 2);
       ctx.fill();
     };
-    cloud(w * 0.27, h * 0.20, 0.85);
-    cloud(w * 0.78, h * 0.17, 1.0);
+    cloud(w * 0.26, h * 0.21, 0.85);
+    cloud(w * 0.76, h * 0.18, 0.95);
 
-    // Distant hills & warm lawn ground
-    const groundY = h * 0.76;
-    ctx.fillStyle = "rgba(155, 186, 152, 0.28)";
-    ctx.beginPath();
-    ctx.moveTo(8, groundY);
-    ctx.quadraticCurveTo(w * 0.25, groundY - 26, w * 0.52, groundY - 12);
-    ctx.quadraticCurveTo(w * 0.78, groundY - 30, w - 8, groundY - 6);
-    ctx.lineTo(w - 8, groundY + 12);
-    ctx.lineTo(8, groundY + 12);
-    ctx.closePath();
-    ctx.fill();
-
-    const lawn = ctx.createLinearGradient(0, groundY - 4, 0, h - 8);
-    lawn.addColorStop(0, "rgba(164, 200, 142, 0.45)");
-    lawn.addColorStop(1, "rgba(130, 166, 114, 0.30)");
+    const lawnY = h * 0.62;
+    const lawn = ctx.createLinearGradient(0, lawnY, 0, h - 6);
+    lawn.addColorStop(0, "rgba(176, 210, 152, 0.35)");
+    lawn.addColorStop(1, "rgba(138, 176, 122, 0.28)");
     ctx.fillStyle = lawn;
-    ctx.fillRect(8, groundY - 4, w - 16, h - groundY - 4);
+    ctx.fillRect(6, lawnY, w - 12, h - lawnY - 6);
 
-    // Simple oblique-perspective house projection centered cleanly!
-    const s = Math.min(w / 430, h / 255);
-    const ox = w * (cp === "wide" ? 0.40 : cp === "single" ? 0.43 : 0.48);
-    const baseY = groundY + 10 * s;
+    // Real-world house dimensions matching blueprints.js (meters!)
+    const M = 0.91;
+    const HW = 4 * M;   // 3.64m (total width 7.28m)
+    const HD = 3 * M;   // 2.73m (total depth 5.46m)
+    const FH = 2.65;
+    const foundH = 0.45;
+    const wallTopY = foundH + floors * FH;
+    const topPeakY = rt === "flat" ? wallTopY + 2.35 : (rt === "shed" ? wallTopY + 1.85 : wallTopY + HD * 0.45);
 
-    const hw = 78 * s;      // front-half width
-    const sideDx = 48 * s;  // right perspective depth X
-    const sideDy = -16 * s; // right perspective rise Y
-    const foundH = 9 * s;
-    const flH = (floors === 3 ? 34 : floors === 1 ? 48 : 40) * s;
-    const wallH = flH * floors;
-    const topY = baseY - foundH - wallH;
+    // Single exact 3D camera projection (South-East 3/4 view: +X right-back, +Z left-front -> OR classic South-front view!)
+    // Use crisp 3/4 Axonometric where:
+    //   +X (East)  goes right & slightly up:   (0.88, -0.24)
+    //   +Z (South) goes down-left slightly:    (-0.46, +0.30) -> wait: flip so +X right, -Z back-right (South facing viewer!)
+    // Even clearer for Japanese houses (South = front entrance & LDK facing us!):
+    //   +X (East)  -> (+0.94, +0.16)   [front-south wall faces down-left slightly]
+    //   -Z (North) -> (+0.42, -0.34)   [east wall clearly visible on right!]
+    //   +Y (Up)    -> (0,     -1.00)
+    const xMin = isLWest ? -HW - 1.2 : -HW - 0.8;
+    const xMax = cp === "wide" ? HW + 4.9 : (cp === "single" ? HW + 3.2 : HW + 1.0);
+    const zMin = isL ? -HD - 2.3 : -HD - 0.6;
+    const zMax = gd !== "lawn" ? HD + 2.4 : HD + 1.2;
 
-    // Concrete walkway / driveway apron
-    fillPoly(ctx, [
-      [ox - hw - 18 * s, baseY + 18 * s],
-      [ox + hw + sideDx + (cp !== "none" ? 68 : 26) * s, baseY + 18 * s],
-      [ox + hw + sideDx + (cp !== "none" ? 56 : 16) * s, baseY + 2 * s],
-      [ox - hw - 8 * s, baseY + 2 * s],
-    ], "rgba(195, 192, 184, 0.55)", "rgba(95, 92, 86, 0.25)", 0.8);
-
-    // Back L-shape / Reverse L-shape annex peeking out realistically
-    if (isL) {
-      const ax0 = isLWest ? ox - hw - 18 * s : ox + hw * 0.22;
-      const ax1 = isLWest ? ox - hw * 0.20 : ox + hw + 12 * s;
-      const asx = 26 * s, asy = -11 * s;
-      const aBase = baseY - 22 * s;
-      const aTop = aBase - wallH * 0.92;
-      fillPoly(ctx, [[ax0, aTop], [ax1, aTop], [ax1, aBase], [ax0, aBase]], wallFront, "#3b352d", 1.1);
-      fillPoly(ctx, [[ax1, aTop], [ax1 + asx, aTop + asy], [ax1 + asx, aBase + asy], [ax1, aBase]], wallSide, "#3b352d", 1.1);
-      fillPoly(ctx, [[ax0 - 4 * s, aTop - 4 * s], [ax1 + 4 * s, aTop - 4 * s], [ax1 + asx + 4 * s, aTop + asy - 4 * s], [ax0 + asx - 4 * s, aTop + asy - 4 * s]], "#3c434d", "#262a30", 1.1);
-      fillPoly(ctx, [[ax0 + 10 * s, aTop + 14 * s], [ax0 + 26 * s, aTop + 14 * s], [ax0 + 26 * s, aTop + 29 * s], [ax0 + 10 * s, aTop + 29 * s]], "#8ab6d6", sashCol, 1.0);
-    }
-
-    // Main House Left/Front face (South) & Right face (East)
-    const xL = ox - hw, xR = ox + hw;
-    const xS = xR + sideDx, yS = baseY + sideDy;
-
-    // Foundation stem wall
-    fillPoly(ctx, [[xL, baseY - foundH], [xR, baseY - foundH], [xR, baseY], [xL, baseY]], "#b9b6af", "#3d3932", 1.2);
-    fillPoly(ctx, [[xR, baseY - foundH], [xS, yS - foundH], [xS, yS], [xR, baseY]], "#9e9b93", "#3d3932", 1.2);
-
-    // Front exterior wall matching selected siding material!
-    const frontWall = ctx.createLinearGradient(xL, topY, xR, baseY);
-    frontWall.addColorStop(0, shadeHex(wallFront, 12));
-    frontWall.addColorStop(1, wallFront);
-    fillPoly(ctx, [[xL, topY], [xR, topY], [xR, baseY - foundH], [xL, baseY - foundH]], frontWall, "#3a342c", 1.5);
-
-    // East side wall (warm shaded tone)
-    fillPoly(ctx, [[xR, topY], [xS, topY + sideDy], [xS, yS - foundH], [xR, baseY - foundH]], wallSide, "#3a342c", 1.5);
-
-    // Front outdoor garden style (lawn / wide deck / zen gravel / tile terrace)
-    if (gd === "deck") {
-      fillPoly(ctx, [[xL + 2 * s, baseY - 2 * s], [xR + 8 * s, baseY - 2 * s], [xR + 14 * s, baseY + 14 * s], [xL - 2 * s, baseY + 14 * s]], "#c08d5a", "#5c3f24", 1.1);
-      sketchLine(ctx, xL - 2 * s, baseY + 4 * s, xR + 12 * s, baseY + 4 * s, "#7c522d", 1.6, 0);
-      sketchLine(ctx, xL - 2 * s, baseY + 8 * s, xR + 12 * s, baseY + 8 * s, "#7c522d", 1.6, 0);
-    } else if (gd === "zen") {
-      fillPoly(ctx, [[xL - 12 * s, baseY + 2 * s], [xR + 6 * s, baseY + 2 * s], [xR + 12 * s, baseY + 16 * s], [xL - 18 * s, baseY + 16 * s]], "#dedad0", "#8b877d", 0.9);
-      for (let i = 0; i < 4; i++) {
-        ctx.fillStyle = "#6b7075";
-        ctx.beginPath(); ctx.ellipse(xL + (10 + i * 32) * s, baseY + (9 + (i % 2) * 3) * s, 9 * s, 3.2 * s, 0, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.fillStyle = "#5a6066";
-      ctx.beginPath(); ctx.ellipse(xL - 4 * s, baseY + 5 * s, 8 * s, 6 * s, 0, 0, Math.PI * 2); ctx.fill();
-    } else if (gd === "terrace") {
-      fillPoly(ctx, [[xL + 6 * s, baseY - 1 * s], [xR + 6 * s, baseY - 1 * s], [xR + 14 * s, baseY + 15 * s], [xL + 2 * s, baseY + 15 * s]], "#d2cbc0", "#6b655c", 1.0);
-      sketchLine(ctx, xL + 42 * s, baseY + 1 * s, xL + 42 * s, baseY + 15 * s, "rgba(80,74,66,0.35)", 0.8, 0);
-      sketchLine(ctx, xL + 92 * s, baseY + 1 * s, xL + 92 * s, baseY + 15 * s, "rgba(80,74,66,0.35)", 0.8, 0);
-      fillPoly(ctx, [[xL + 74 * s, baseY + 3 * s], [xL + 104 * s, baseY + 3 * s], [xL + 104 * s, baseY + 7 * s], [xL + 74 * s, baseY + 7 * s]], "#9c6d42", "#4a321d", 0.8);
-    } else {
-      fillPoly(ctx, [
-        [xL + 8 * s, baseY - 2 * s],
-        [xR - 6 * s, baseY - 2 * s],
-        [xR - 2 * s, baseY + 8 * s],
-        [xL + 4 * s, baseY + 8 * s],
-      ], "#c89b6a", "#5c3f24", 1.0);
-    }
-
-    // Subtle floor guide lines + hand-drawn warm windows per floor
-    for (let f = 0; f < floors; f++) {
-      const fy1 = baseY - foundH - f * flH;
-      const fy0 = fy1 - flH;
-      if (f > 0) {
-        sketchLine(ctx, xL, fy1, xR, fy1, "rgba(100,88,72,0.28)", 0.9, 0);
-        sketchLine(ctx, xR, fy1, xS, fy1 + sideDy, "rgba(80,70,56,0.24)", 0.8, 0);
-      }
-      const winGrad = ctx.createLinearGradient(0, fy0 + 6 * s, 0, fy1 - 6 * s);
-      winGrad.addColorStop(0, "#8eb8d8");
-      winGrad.addColorStop(0.55, "#c5dfee");
-      winGrad.addColorStop(1, "#f2dfb5");
-      if (f === 0) {
-        // Entrance door (left) + wide sliding LDK window (right)
-        fillPoly(ctx, [[xL + 16 * s, fy0 + 10 * s], [xL + 38 * s, fy0 + 10 * s], [xL + 38 * s, fy1 - 2 * s], [xL + 16 * s, fy1 - 2 * s]], "#8c5b34", "#3b2817", 1.3);
-        ctx.fillStyle = "#e6cfa4"; ctx.fillRect(xL + 33 * s, fy0 + 23 * s, 2.5 * s, 6 * s);
-        // Porch canopy
-        fillPoly(ctx, [[xL + 11 * s, fy0 + 8 * s], [xL + 43 * s, fy0 + 8 * s], [xL + 46 * s, fy0 + 12 * s], [xL + 14 * s, fy0 + 12 * s]], "#3c4147", "#24272b", 0.9);
-        // Wide LDK terrace window
-        fillPoly(ctx, [[xL + 60 * s, fy0 + 9 * s], [xR - 14 * s, fy0 + 9 * s], [xR - 14 * s, fy1 - 2 * s], [xL + 60 * s, fy1 - 2 * s]], winGrad, sashCol, 1.5);
-        sketchLine(ctx, (xL + 60 * s + xR - 14 * s) * 0.5, fy0 + 9 * s, (xL + 60 * s + xR - 14 * s) * 0.5, fy1 - 2 * s, sashCol, 1.1, 0);
-      } else {
-        // Upper floor wide balcony / panorama window!
-        fillPoly(ctx, [[xL + 22 * s, fy0 + 8 * s], [xL + 66 * s, fy0 + 8 * s], [xL + 66 * s, fy1 - 10 * s], [xL + 22 * s, fy1 - 10 * s]], winGrad, sashCol, 1.4);
-        fillPoly(ctx, [[xR - 64 * s, fy0 + 8 * s], [xR - 16 * s, fy0 + 8 * s], [xR - 16 * s, fy1 - 7 * s], [xR - 64 * s, fy1 - 7 * s]], winGrad, sashCol, 1.4);
-        if (f === 1) {
-          // 2F Balcony railing accent
-          fillPoly(ctx, [[xR - 70 * s, fy1 - 13 * s], [xR - 8 * s, fy1 - 13 * s], [xR - 8 * s, fy1 + 1 * s], [xR - 70 * s, fy1 + 1 * s]], "rgba(255,255,255,0.45)", "#4d453b", 1.1);
-          sketchLine(ctx, xR - 70 * s, fy1 - 13 * s, xR - 8 * s, fy1 - 13 * s, "#8b5c34", 2.0, 0);
+    const rawP = (x, y, z) => [x * 0.92 - z * 0.44, -y + x * 0.14 + z * 0.28];
+    // Compute exact bounding box of ALL visible extremes so the house NEVER clips or sits off-center!
+    let bMinX = 1e9, bMaxX = -1e9, bMinY = 1e9, bMaxY = -1e9;
+    for (const x of [xMin, xMax]) {
+      for (const y of [0, topPeakY]) {
+        for (const z of [zMin, zMax]) {
+          const [px, py] = rawP(x, y, z);
+          if (px < bMinX) bMinX = px; if (px > bMaxX) bMaxX = px;
+          if (py < bMinY) bMinY = py; if (py > bMaxY) bMaxY = py;
         }
       }
-      // Side accent windows
-      fillPoly(ctx, [
-        [xR + 14 * s, fy0 + 11 * s + sideDy * 0.3],
-        [xR + 30 * s, fy0 + 11 * s + sideDy * 0.62],
-        [xR + 30 * s, fy0 + 25 * s + sideDy * 0.62],
-        [xR + 14 * s, fy0 + 25 * s + sideDy * 0.3],
-      ], winGrad, sashCol, 1.2);
+    }
+    const padX = 28, padTop = 36, padBot = 24;
+    const scale = Math.min((w - padX * 2) / (bMaxX - bMinX), (h - padTop - padBot) / (bMaxY - bMinY));
+    const midX = (bMinX + bMaxX) * 0.5;
+    const midY = (bMinY + bMaxY) * 0.5;
+    const ox = w * 0.5 - midX * scale;
+    const oy = padTop + (h - padTop - padBot) * 0.5 - midY * scale;
+
+    const P = (x, y, z) => {
+      const [px, py] = rawP(x, y, z);
+      return [ox + px * scale, oy + py * scale];
+    };
+    const face = (pts3d, fill, stroke, lw = 1.15) => fillPoly(ctx, pts3d.map(([x, y, z]) => P(x, y, z)), fill, stroke, lw);
+    const line3 = (a, b, color, lw = 1.1) => {
+      const p1 = P(...a), p2 = P(...b);
+      sketchLine(ctx, p1[0], p1[1], p2[0], p2[1], color, lw, 0);
+    };
+    const box3 = (x0, y0, z0, x1, y1, z1, fSouth, fEast, fTop, stroke = "#322c26", lw = 1.15) => {
+      if (fSouth) face([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], fSouth, stroke, lw);
+      if (fEast)  face([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], fEast, stroke, lw);
+      if (fTop)   face([[x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0]], fTop, stroke, lw);
+    };
+
+    // 1. Ground lot base & shadow
+    face([[xMin - 0.5, 0, zMax + 0.5], [xMax + 0.5, 0, zMax + 0.5], [xMax + 0.5, 0, zMin - 0.4], [xMin - 0.5, 0, zMin - 0.4]], "rgba(182, 206, 158, 0.55)", "rgba(85, 112, 74, 0.25)", 0.9);
+    // Soft contact shadow under house
+    face([[-HW + 0.2, 0.01, HD + 0.25], [HW + 0.9, 0.01, HD + 0.25], [HW + 0.9, 0.01, -HD + 0.2], [-HW + 0.2, 0.01, -HD + 0.2]], "rgba(32, 42, 34, 0.16)", null, 0);
+
+    // 2. Back Annex Wing (L-shape NE or Reverse L-shape NW) — drawn BEFORE main house (painter's algorithm!)
+    if (isL) {
+      const ax0 = isLWest ? -4 * M : 1 * M;
+      const ax1 = isLWest ? -1 * M : 4 * M;
+      const az0 = -5 * M, az1 = -3 * M;
+      box3(ax0, 0, az0, ax1, foundH, az1, "#aba8a0", "#918e86", null, "#3a342c", 1.0);
+      box3(ax0, foundH, az0, ax1, wallTopY, az1, wallFront, wallSide, null, "#3a342c", 1.2);
+      box3(ax0 - 0.16, wallTopY, az0 - 0.16, ax1 + 0.16, wallTopY + 0.24, az1 + 0.16, "#3b434d", "#2a3038", "#48525e", "#1f2429", 1.1);
+      // Small north-west/east accent window on annex east side
+      face([[ax1 + 0.02, foundH + 1.1, az0 + 0.4], [ax1 + 0.02, foundH + 1.1, az1 - 0.4], [ax1 + 0.02, foundH + 2.1, az1 - 0.4], [ax1 + 0.02, foundH + 2.1, az0 + 0.4]], "#95c2e2", sashCol, 1.0);
     }
 
-    // Seismic X-damper subtle callout on lower corner when enabled
-    if (plan.seismic === "damper") {
-      const dx0 = xL + 46 * s, dy0 = baseY - foundH - flH + 10 * s;
-      ctx.save();
-      ctx.strokeStyle = "rgba(196, 48, 48, 0.85)";
-      ctx.lineWidth = 2.0 * s;
-      ctx.beginPath();
-      ctx.moveTo(dx0, dy0); ctx.lineTo(dx0 + 12 * s, dy0 + flH - 16 * s);
-      ctx.moveTo(dx0 + 12 * s, dy0); ctx.lineTo(dx0, dy0 + flH - 16 * s);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Floor-heating subtle orange wave along 1F floor when enabled
-    if (plan.floorHeat && plan.floorHeat !== "none") {
-      ctx.save();
-      ctx.strokeStyle = plan.floorHeat === "hotwater" ? "#e85d35" : "#d97706";
-      ctx.lineWidth = 1.6 * s;
-      ctx.setLineDash([4 * s, 3 * s]);
-      ctx.beginPath();
-      ctx.moveTo(xL + 60 * s, baseY - foundH - 3 * s);
-      ctx.lineTo(xR - 14 * s, baseY - foundH - 3 * s);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Roof silhouette matched 100% to plan.roofType!
-    let roofPeakY = topY;
-    if (rt === "gable") {
-      const rH = 38 * s;
-      const ridgeX = (xR + xS) * 0.5;
-      const ridgeY = topY + sideDy * 0.5 - rH;
-      roofPeakY = ridgeY;
-      // Front roof slope (matches selected roof material + solar PV panels!)
-      fillPoly(ctx, [
-        [xL - 12 * s, topY + 6 * s],
-        [xR + 8 * s, topY + 6 * s],
-        [ridgeX + 4 * s, ridgeY],
-        [xL + sideDx * 0.5 - 8 * s, topY - rH + sideDy * 0.5],
-      ], roofCol, "#232930", 1.5);
-      if (pal.roof.hasSolar) {
-        fillPoly(ctx, [
-          [xL + 16 * s, topY - 4 * s],
-          [xR - 14 * s, topY - 4 * s],
-          [xR + 4 * s, ridgeY + 8 * s],
-          [xL + 30 * s, ridgeY + 8 * s],
-        ], "#1b365d", "#93c5fd", 0.9);
+    // 3. Garden / Deck / Zen / Terrace in front of South wall (exact Z alignment!)
+    if (gd === "deck") {
+      box3(-1.4 * M, 0, HD, 3.0 * M, 0.34, HD + 1.85, "#9c6d42", "#845834", "#c79764", "#4f341d", 1.0);
+      for (let gx = -1.1 * M; gx < 3.0 * M; gx += 0.72) {
+        line3([gx, 0.35, HD], [gx, 0.35, HD + 1.85], "rgba(79,52,29,0.32)", 0.7);
       }
-      // Gable triangle on right (east) wall
-      fillPoly(ctx, [
-        [xR, topY],
-        [xS, topY + sideDy],
-        [ridgeX, ridgeY + 2 * s],
-      ], wallSide, "#3a342c", 1.3);
-      // Eave overhang & solar panels hint
-      sketchLine(ctx, xL - 14 * s, topY + 6 * s, xR + 9 * s, topY + 6 * s, "#1f2429", 2.2 * s, 2);
-      // Drafting overshoot pencil lines
-      sketchLine(ctx, xL - 18 * s, topY + 6 * s, xR + 18 * s, topY + 6 * s, "rgba(60,52,40,0.28)", 0.7, 8);
-    } else if (rt === "shed") {
-      // Bold mono-pitch sloping up toward front-south (+1.65m higher)
-      const rise = 32 * s;
-      roofPeakY = topY - rise;
-      fillPoly(ctx, [
-        [xL - 10 * s, topY - rise + 6 * s],
-        [xR + 10 * s, topY - rise + 6 * s],
-        [xR + 10 * s, topY + 2 * s],
-        [xL - 10 * s, topY + 2 * s],
-      ], shadeHex(wallFront, 6), "#3a342c", 1.2);
-      fillPoly(ctx, [
-        [xR, topY],
-        [xS, topY + sideDy],
-        [xR, topY - rise + 2 * s],
-      ], wallSide, "#3a342c", 1.2);
-      fillPoly(ctx, [
-        [xL - 12 * s, topY - rise + 4 * s],
-        [xR + 12 * s, topY - rise + 4 * s],
-        [xS + 10 * s, topY + sideDy + 2 * s],
-        [xL + sideDx - 4 * s, topY + sideDy + 2 * s],
-      ], roofCol, "#1d242c", 1.5);
-      // Crisp high fascia highlight
-      sketchLine(ctx, xL - 13 * s, topY - rise + 4 * s, xR + 13 * s, topY - rise + 4 * s, "#20252b", 2.6 * s, 2);
+      // Subtle privacy slat rail along front edge of deck
+      box3(-1.4 * M, 0.34, HD + 1.78, 3.0 * M, 1.0, HD + 1.85, "#b3804e", "#8e6036", "#c79764", "#4f341d", 0.9);
+    } else if (gd === "zen") {
+      face([[-3.3 * M, 0.02, HD], [2.4 * M, 0.02, HD], [2.4 * M, 0.02, HD + 2.0], [-3.3 * M, 0.02, HD + 2.0]], "#dfdbd2", "#8f8b81", 0.9);
+      for (let i = 0; i < 4; i++) {
+        const [sx, sy] = P(-2.3 * M + i * 1.15 * M, 0.06, HD + 1.0 + (i % 2 ? 0.25 : -0.2));
+        ctx.fillStyle = "#6e7378";
+        ctx.beginPath(); ctx.ellipse(sx, sy, 0.28 * scale, 0.14 * scale, 0.1, 0, Math.PI * 2); ctx.fill();
+      }
+      const [rx, ry] = P(-2.7 * M, 0.22, HD + 0.75);
+      ctx.fillStyle = "#5c6268";
+      ctx.beginPath(); ctx.ellipse(rx, ry, 0.34 * scale, 0.24 * scale, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (gd === "terrace") {
+      box3(-0.9 * M, 0, HD, 3.2 * M, 0.22, HD + 2.0, "#b6b0a6", "#9f998f", "#d5cec3", "#6b655c", 0.95);
+      for (let tx = -0.2; tx <= 2.6; tx += 0.95) line3([tx, 0.23, HD], [tx, 0.23, HD + 2.0], "rgba(95,88,78,0.28)", 0.7);
+      box3(0.4, 0.22, HD + 1.15, 1.9, 0.56, HD + 1.6, "#8c5c34", "#6e4726", "#b8824e", "#4a3019", 0.85);
     } else {
-      // FLAT ROOFTOP TERRACE (Parapet + Penthouse + Pergola + Trees!)
-      const pH = 14 * s;
-      roofPeakY = topY - pH - 22 * s;
-      fillPoly(ctx, [[xL - 2 * s, topY - pH], [xR + 2 * s, topY - pH], [xR + 2 * s, topY + 2 * s], [xL - 2 * s, topY + 2 * s]], shadeHex(wallFront, 6), "#3a342c", 1.3);
-      fillPoly(ctx, [[xR + 2 * s, topY - pH], [xS + 2 * s, topY + sideDy - pH], [xS + 2 * s, topY + sideDy + 2 * s], [xR + 2 * s, topY + 2 * s]], wallSide, "#3a342c", 1.3);
-      // Aluminum coping trim
-      sketchLine(ctx, xL - 4 * s, topY - pH, xR + 4 * s, topY - pH, "#2b3036", 2.6 * s, 2);
-      sketchLine(ctx, xR + 2 * s, topY - pH, xS + 3 * s, topY + sideDy - pH, "#2b3036", 2.2 * s, 1);
-      // Penthouse access box
-      fillPoly(ctx, [[xL + 14 * s, topY - pH - 22 * s], [xL + 58 * s, topY - pH - 22 * s], [xL + 58 * s, topY - pH], [xL + 14 * s, topY - pH]], shadeHex(wallFront, 4), "#3a342c", 1.2);
-      fillPoly(ctx, [[xL + 58 * s, topY - pH - 22 * s], [xL + 74 * s, topY - pH - 28 * s], [xL + 74 * s, topY - pH - 6 * s], [xL + 58 * s, topY - pH]], wallSide, "#3a342c", 1.1);
-      sketchLine(ctx, xL + 12 * s, topY - pH - 22 * s, xL + 60 * s, topY - pH - 22 * s, "#2b3036", 2.2 * s, 1);
-      // Rooftop wood pergola beams & greenery!
-      for (const px of [xR - 54 * s, xR - 14 * s]) {
-        sketchLine(ctx, px, topY - pH, px, topY - pH - 20 * s, "#6b472a", 2.2 * s, 0);
-      }
-      sketchLine(ctx, xR - 60 * s, topY - pH - 20 * s, xR - 8 * s, topY - pH - 20 * s, "#9c6d42", 2.6 * s, 2);
-      ctx.fillStyle = "rgba(95, 152, 92, 0.85)";
-      ctx.beginPath(); ctx.arc(xR - 36 * s, topY - pH - 4 * s, 5 * s, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(xR - 27 * s, topY - pH - 5 * s, 4 * s, 0, Math.PI * 2); ctx.fill();
+      // Standard modest wood deck + entry step
+      box3(0.2, 0, HD, 2.9, 0.30, HD + 1.0, "#9c6d42", "#845834", "#c79764", "#4f341d", 0.95);
+      box3(-2.9, 0, HD, -1.6, 0.16, HD + 0.85, "#b6b3ac", "#9b9891", "#cbc8c0", "#55524c", 0.85);
     }
 
-    // Carport (none / single cantilever / wide wood-soffit SC)
+    // 4. Main House Foundation & Walls (exact 3D coords!)
+    box3(-HW, 0, -HD, HW, foundH, HD, "#b4b1aa", "#9a9790", null, "#3a342c", 1.15);
+    box3(-HW, foundH, -HD, HW, wallTopY, HD, wallFront, wallSide, null, "#322c26", 1.4);
+
+    // Subtle horizontal story dividing lines + windows/doors/balcony aligned to exact face planes!
+    for (let f = 0; f < floors; f++) {
+      const y0 = foundH + f * FH;
+      const y1 = y0 + FH;
+      if (f > 0) {
+        line3([-HW, y0, HD], [HW, y0, HD], "rgba(65,55,44,0.28)", 0.85);
+        line3([HW, y0, HD], [HW, y0, -HD], "rgba(65,55,44,0.24)", 0.8);
+      }
+      if (f === 0) {
+        // Entrance door (South-West x: -2.7..-1.8) + crisp canopy
+        face([[-2.7, y0 + 0.05, HD + 0.01], [-1.8, y0 + 0.05, HD + 0.01], [-1.8, y0 + 2.08, HD + 0.01], [-2.7, y0 + 2.08, HD + 0.01]], "#7c4e29", "#332111", 1.1);
+        box3(-2.88, y0 + 2.12, HD, -1.62, y0 + 2.26, HD + 0.56, "#2c3138", "#1e2228", "#434a54", "#1b1f24", 0.9);
+        // Wide LDK sliding window (South-East x: -0.2..2.9)
+        face([[-0.2, y0 + 0.08, HD + 0.01], [2.9, y0 + 0.08, HD + 0.01], [2.9, y0 + 2.08, HD + 0.01], [-0.2, y0 + 2.08, HD + 0.01]], "#a8cfe6", sashCol, 1.3);
+        line3([1.35, y0 + 0.08, HD + 0.01], [1.35, y0 + 2.08, HD + 0.01], sashCol, 1.0);
+        // Floor-heating subtle orange indicator inside LDK floor edge
+        if (plan.floorHeat && plan.floorHeat !== "none") {
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          line3([-0.1, y0 + 0.14, HD + 0.03], [2.8, y0 + 0.14, HD + 0.03], plan.floorHeat === "hotwater" ? "#e85d35" : "#d97706", 2.0);
+          ctx.restore();
+        }
+        // Seismic X-damper subtle red brace indicator on shear wall between door & window
+        if (plan.seismic === "damper") {
+          line3([-1.45, y0 + 0.15, HD + 0.02], [-0.55, y0 + 2.15, HD + 0.02], "rgba(196,48,48,0.88)", 2.0);
+          line3([-0.55, y0 + 0.15, HD + 0.02], [-1.45, y0 + 2.15, HD + 0.02], "rgba(196,48,48,0.88)", 2.0);
+        }
+      } else {
+        // Upper floor windows neatly spaced
+        face([[-2.6, y0 + 0.85, HD + 0.01], [-0.8, y0 + 0.85, HD + 0.01], [-0.8, y0 + 2.05, HD + 0.01], [-2.6, y0 + 2.05, HD + 0.01]], "#a8cfe6", sashCol, 1.2);
+        face([[0.3, y0 + (f === 1 ? 0.12 : 0.72), HD + 0.01], [2.9, y0 + (f === 1 ? 0.12 : 0.72), HD + 0.01], [2.9, y0 + 2.08, HD + 0.01], [0.3, y0 + 2.08, HD + 0.01]], "#a8cfe6", sashCol, 1.2);
+        line3([1.6, y0 + (f === 1 ? 0.12 : 0.72), HD + 0.01], [1.6, y0 + 2.08, HD + 0.01], sashCol, 0.9);
+        if (f === 1) {
+          // Real 3D extruded 2F Balcony (matches blueprints.js exact south overhang!)
+          box3(0.0, y0 - 0.12, HD, 3.2, y0 + 0.05, HD + 0.98, "#b0aba0", "#959086", "#d0c8ba", "#4a4238", 0.95);
+          box3(0.0, y0 + 0.05, HD + 0.90, 3.2, y0 + 1.00, HD + 0.98, "rgba(255,255,255,0.52)", "rgba(220,220,215,0.65)", "#8b5c34", "#4a4238", 0.95);
+          line3([3.2, y0 + 1.00, HD], [3.2, y0 + 1.00, HD + 0.98], "#8b5c34", 1.8);
+          line3([0.0, y0 + 1.00, HD + 0.98], [3.2, y0 + 1.00, HD + 0.98], "#8b5c34", 1.8);
+        }
+      }
+      // East side wall accent window (exact YZ plane x = HW + 0.01!)
+      face([[HW + 0.01, y0 + 0.95, 0.9], [HW + 0.01, y0 + 0.95, -0.7], [HW + 0.01, y0 + 2.00, -0.7], [HW + 0.01, y0 + 2.00, 0.9]], "#8cb7d6", sashCol, 1.1);
+    }
+
+    // 5. Roof Geometry — 100% mathematically locked to [-HW-EX, +HW+EX] x [-HD-EZ, +HD+EZ]!
+    const EX = 0.48, EZ = 0.56;
+    if (rt === "gable") {
+      const rH = HD * 0.45;
+      const ridgeY = wallTopY + rH;
+      // Painter's order from SE camera: North slope (back) -> East gable triangle -> South slope (front)
+      face([[-HW - EX, wallTopY - 0.14, -HD - EZ], [HW + EX, wallTopY - 0.14, -HD - EZ], [HW + EX, ridgeY + 0.10, 0], [-HW - EX, ridgeY + 0.10, 0]], roofDark, "#20262d", 1.1);
+      face([[HW, wallTopY, HD], [HW, wallTopY, -HD], [HW, ridgeY, 0]], wallSide, "#322c26", 1.25);
+      // Main South roof slope (exact planar quad!)
+      face([[-HW - EX, wallTopY - 0.14, HD + EZ], [HW + EX, wallTopY - 0.14, HD + EZ], [HW + EX, ridgeY + 0.10, 0], [-HW - EX, ridgeY + 0.10, 0]], roofCol, "#1e242b", 1.45);
+      // Crisp ridge beam cap
+      line3([-HW - EX, ridgeY + 0.10, 0], [HW + EX, ridgeY + 0.10, 0], "#1e242b", 2.2);
+      // Solar PV array lying 100% coplanar on the South roof slope!
+      if (pal.roof.hasSolar) {
+        const slopeY = (z) => ridgeY + 0.16 - (z / (HD + EZ)) * (rH + 0.24);
+        face([[-2.4, slopeY(0.55), 0.55], [2.4, slopeY(0.55), 0.55], [2.4, slopeY(2.35), 2.35], [-2.4, slopeY(2.35), 2.35]], "#1b3a66", "#93c5fd", 1.0);
+        for (let sx = -0.8; sx <= 0.8; sx += 1.6) line3([sx, slopeY(0.55), 0.55], [sx, slopeY(2.35), 2.35], "rgba(186,230,253,0.65)", 0.7);
+        line3([-2.4, slopeY(1.45), 1.45], [2.4, slopeY(1.45), 1.45], "rgba(186,230,253,0.65)", 0.7);
+      }
+    } else if (rt === "shed") {
+      // Exact planar mono-pitch: North (-HD) low = wallTopY, South (+HD) high = wallTopY + rise!
+      const rise = 1.65;
+      const roofY = (z) => wallTopY + ((z + HD + EZ) / ((HD + EZ) * 2)) * rise;
+      // Watertight South clerestory wall & East tapered triangle wall
+      face([[-HW, wallTopY, HD], [HW, wallTopY, HD], [HW, roofY(HD), HD], [-HW, roofY(HD), HD]], wallFront, "#322c26", 1.25);
+      face([[HW, wallTopY, HD], [HW, wallTopY, -HD], [HW, roofY(-HD), -HD], [HW, roofY(HD), HD]], wallSide, "#322c26", 1.25);
+      // Clean thick fascia roof slab (exact coplanar edges!)
+      const yS = roofY(HD + EZ), yN = roofY(-HD - EZ);
+      // Top surface
+      face([[-HW - EX, yS + 0.14, HD + EZ], [HW + EX, yS + 0.14, HD + EZ], [HW + EX, yN + 0.14, -HD - EZ], [-HW - EX, yN + 0.14, -HD - EZ]], roofCol, "#1c2229", 1.45);
+      // South fascia thickness
+      face([[-HW - EX, yS, HD + EZ], [HW + EX, yS, HD + EZ], [HW + EX, yS + 0.14, HD + EZ], [-HW - EX, yS + 0.14, HD + EZ]], "#232a32", "#1c2229", 1.0);
+      // East fascia thickness
+      face([[HW + EX, yS, HD + EZ], [HW + EX, yN, -HD - EZ], [HW + EX, yN + 0.14, -HD - EZ], [HW + EX, yS + 0.14, HD + EZ]], "#1c2229", "#1c2229", 1.0);
+      if (pal.roof.hasSolar) {
+        face([[-2.2, roofY(0.1) + 0.18, 0.1], [2.2, roofY(0.1) + 0.18, 0.1], [2.2, roofY(2.1) + 0.18, 2.1], [-2.2, roofY(2.1) + 0.18, 2.1]], "#1b3a66", "#93c5fd", 0.95);
+      }
+    } else {
+      // Exact 3D Flat Rooftop Terrace (inner wood deck + 4 thick parapet walls + coping + penthouse + pergola!)
+      const pTop = wallTopY + 1.08;
+      const pt = 0.28;
+      // Back parapet walls (North & West)
+      box3(-HW, wallTopY, -HD, HW, pTop, -HD + pt, shadeHex(wallFront, -8), null, "#2c3138", "#322c26", 0.9);
+      box3(-HW, wallTopY, -HD, -HW + pt, pTop, HD, null, wallSide, "#2c3138", "#322c26", 0.9);
+      // Rooftop wooden deck floor recessed inside parapet walls!
+      face([[-HW + pt, wallTopY + 0.16, -HD + pt], [HW - pt, wallTopY + 0.16, -HD + pt], [HW - pt, wallTopY + 0.16, HD - pt], [-HW + pt, wallTopY + 0.16, HD - pt]], "#c79764", "#6e4b2a", 0.8);
+      // Penthouse access box seated squarely on rooftop floor
+      box3(-2.85, wallTopY + 0.16, -2.05, -0.95, wallTopY + 2.25, -0.25, wallFront, wallSide, "#2d3238", "#322c26", 1.1);
+      // Rooftop wooden pergola seated squarely on deck
+      for (const [px, pz] of [[0.4, -1.7], [2.7, -1.7], [0.4, 0.6], [2.7, 0.6]]) {
+        line3([px, wallTopY + 0.16, pz], [px, wallTopY + 2.05, pz], "#6b472a", 2.0);
+      }
+      for (let bz = -1.7; bz <= 0.61; bz += 0.57) {
+        line3([0.3, wallTopY + 2.05, bz], [2.8, wallTopY + 2.05, bz], "#9c6d42", 2.2);
+      }
+      // Front parapet walls (South & East) drawn last with crisp dark aluminum coping!
+      box3(-HW, wallTopY, HD - pt, HW, pTop, HD, wallFront, wallSide, "#2c3138", "#322c26", 1.2);
+      box3(HW - pt, wallTopY, -HD, HW, pTop, HD, wallFront, wallSide, "#2c3138", "#322c26", 1.2);
+      // Rooftop greenery accent
+      const [gx, gy] = P(1.6, wallTopY + 0.5, 1.35);
+      ctx.fillStyle = "#569650";
+      ctx.beginPath(); ctx.arc(gx, gy, 0.34 * scale, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(gx + 0.36 * scale, gy + 0.08 * scale, 0.24 * scale, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // 6. Carport (exact 3D right side of house, sharing the exact same projection!)
     if (cp !== "none") {
       const isWide = cp === "wide";
-      const cx0 = xR + 4 * s;
-      const cx1 = cx0 + (isWide ? 74 : 46) * s;
-      const cpTopY = baseY - 38 * s;
-      // Columns
-      const cols = isWide ? [cx0 + 6 * s, cx1 - 6 * s] : [cx1 - 6 * s];
-      for (const colX of cols) {
-        sketchLine(ctx, colX, cpTopY, colX, baseY + 6 * s, "#2c3138", 3.2 * s, 0);
-        sketchLine(ctx, colX + 16 * s, cpTopY - 8 * s, colX + 16 * s, baseY - 3 * s, "#3d444d", 2.4 * s, 0);
+      const cx0 = HW + 0.25;
+      const cx1 = cx0 + (isWide ? 4.35 : 2.65);
+      const cz0 = -0.35, cz1 = 3.65;
+      const cpH = 2.45;
+      // Concrete parking pad
+      face([[cx0 - 0.1, 0.02, cz1 + 0.2], [cx1 + 0.15, 0.02, cz1 + 0.2], [cx1 + 0.15, 0.02, cz0 - 0.2], [cx0 - 0.1, 0.02, cz0 - 0.2]], "#cfcdc6", "#7a7770", 0.85);
+      // Back posts
+      const colXs = isWide ? [cx0 + 0.2, cx1 - 0.2] : [cx1 - 0.2];
+      for (const px of colXs) {
+        line3([px, 0, cz0 + 0.3], [px, cpH, cz0 + 0.3], "#2c3138", 2.6);
       }
-      // Roof canopy
-      fillPoly(ctx, [
-        [cx0, cpTopY],
-        [cx1, cpTopY],
-        [cx1 + 18 * s, cpTopY - 10 * s],
-        [cx0 + 18 * s, cpTopY - 10 * s],
-      ], isWide ? "#2c3138" : "rgba(96, 130, 158, 0.58)", "#1f2429", 1.3);
-      if (isWide) {
-        // Warm cedar wood soffit visible underneath!
-        fillPoly(ctx, [
-          [cx0 + 2 * s, cpTopY + 1 * s],
-          [cx1 - 2 * s, cpTopY + 1 * s],
-          [cx1 + 14 * s, cpTopY - 5 * s],
-          [cx0 + 14 * s, cpTopY - 5 * s],
-        ], "#b98452", "#5a3c22", 0.9);
-      }
-      // Simple car silhouettes parked beneath carport
+      // Simple 3D car boxes neatly centered beneath roof!
       const carN = isWide ? 2 : 1;
       for (let i = 0; i < carN; i++) {
-        const kx = cx0 + (isWide ? 10 + i * 32 : 11) * s;
-        fillPoly(ctx, [[kx, baseY - 6 * s], [kx + 24 * s, baseY - 6 * s], [kx + 24 * s, baseY + 4 * s], [kx, baseY + 4 * s]], i === 0 ? "#cbd5e1" : "#64748b", "#334155", 0.9);
-        fillPoly(ctx, [[kx + 4 * s, baseY - 13 * s], [kx + 18 * s, baseY - 13 * s], [kx + 21 * s, baseY - 6 * s], [kx + 2 * s, baseY - 6 * s]], "#e2e8f0", "#334155", 0.8);
+        const kx = cx0 + (isWide ? 0.55 + i * 1.95 : 0.55);
+        box3(kx, 0.15, cz0 + 0.85, kx + 1.48, 0.72, cz1 - 0.35, i === 0 ? "#cbd5e1" : "#64748b", i === 0 ? "#94a3b8" : "#475569", i === 0 ? "#e2e8f0" : "#7b8ca2", "#334155", 0.85);
+        box3(kx + 0.12, 0.72, cz0 + 1.15, kx + 1.36, 1.24, cz1 - 0.95, "#e2e8f0", "#cbd5e1", "#f1f5f9", "#334155", 0.8);
+      }
+      // Front posts
+      for (const px of colXs) {
+        line3([px, 0, cz1 - 0.3], [px, cpH, cz1 - 0.3], "#2c3138", 2.8);
+      }
+      // Carport roof canopy (wood soffit underneath for wide SC!)
+      if (isWide) {
+        box3(cx0, cpH, cz0, cx1, cpH + 0.18, cz1, "#2c3138", "#1f2429", "#383f48", "#1e2228", 1.2);
+        face([[cx0 + 0.08, cpH - 0.01, cz1 - 0.08], [cx1 - 0.08, cpH - 0.01, cz1 - 0.08], [cx1 - 0.08, cpH - 0.01, cz0 + 0.08], [cx0 + 0.08, cpH - 0.01, cz0 + 0.08]], "#b98452", null, 0);
+      } else {
+        box3(cx0, cpH, cz0, cx1, cpH + 0.12, cz1, "#2c3138", "#1f2429", "rgba(96, 134, 166, 0.62)", "#1e2228", 1.15);
       }
     }
 
-    // Trees positioned thoughtfully to frame the house sketch (matches selected symbol tree!)
-    drawTree(ctx, xL - 30 * s, baseY + 6 * s, 14 * s, pal.tree.color || "#86b078", pal.tree.alt || "#a4ca90");
-    if (cp !== "wide") {
-      drawTree(ctx, xS + 26 * s, yS + 10 * s, 12 * s, pal.tree.color || "#c87d55", pal.tree.alt || "#dfa276");
-    }
+    // 7. Symbol Tree placed cleanly in yard without blocking house!
+    const [tx, ty] = P(-HW - 0.85, 0, HD - 0.35);
+    drawTree(ctx, tx, ty, Math.max(8, 0.62 * scale), pal.tree.color || "#86b078", pal.tree.alt || "#a4ca90");
 
-    // Hand-drawn Architect callouts (non-overlapping top-right / top-left!)
+    // 8. Non-overlapping specification badges top-right
     ctx.save();
     const tags = [];
     if (rt === "flat") tags.push("屋上テラス＋パーゴラ");
@@ -475,42 +454,41 @@
     if (plan.vent === "type1") tags.push("第1種全熱換気");
     if (plan.seismic === "damper") tags.push("制震ダンパー");
 
-    let tx = w - 12, ty = 14;
-    ctx.font = "bold 9.5px sans-serif";
+    let tagY = 12;
+    ctx.font = "bold 9px sans-serif";
     ctx.textAlign = "right";
     for (const tag of tags.slice(0, 4)) {
-      const tw = ctx.measureText(tag).width + 12;
-      ctx.fillStyle = "rgba(255,255,255,0.86)";
-      ctx.strokeStyle = "rgba(44, 62, 85, 0.35)";
-      ctx.lineWidth = 0.9;
+      const tw = ctx.measureText(tag).width + 11;
+      ctx.fillStyle = "rgba(255,255,255,0.88)";
+      ctx.strokeStyle = "rgba(44,62,85,0.32)";
+      ctx.lineWidth = 0.8;
       ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(tx - tw, ty, tw, 17, 4) : ctx.rect(tx - tw, ty, tw, 17);
+      ctx.roundRect ? ctx.roundRect(w - 10 - tw, tagY, tw, 16, 4) : ctx.rect(w - 10 - tw, tagY, tw, 16);
       ctx.fill(); ctx.stroke();
       ctx.fillStyle = "#2b3b4e";
-      ctx.fillText(tag, tx - 6, ty + 11.5);
-      ty += 21;
+      ctx.fillText(tag, w - 15.5, tagY + 11);
+      tagY += 19;
     }
     ctx.restore();
 
-    // Subtle paper border + Title & red architect stamp (clearly communicates "concept sketch, not final 3D!")
+    // Crisp drafting sheet border + title + red architect stamp
     ctx.strokeStyle = "rgba(110, 92, 68, 0.36)";
     ctx.lineWidth = 1.2;
     ctx.strokeRect(5, 5, w - 10, h - 10);
 
     ctx.fillStyle = "rgba(252,248,240,0.92)";
-    ctx.fillRect(10, 10, 152, 26);
+    ctx.fillRect(10, 10, 174, 26);
     ctx.strokeStyle = "rgba(140, 110, 74, 0.35)";
-    ctx.strokeRect(10, 10, 152, 26);
+    ctx.strokeRect(10, 10, 174, 26);
     ctx.fillStyle = "#2b2520";
-    ctx.font = "bold 10.5px sans-serif";
-    ctx.fillText(`完成予想パース（${floors}F・${isL ? "L字" : "長方"}）`, 16, 22);
+    ctx.font = "bold 10px sans-serif";
+    ctx.fillText(`完成予想パース（${floors}F・${isL ? (isLWest ? "逆L字" : "L字") : "長方"}）`, 16, 22);
     ctx.fillStyle = "#7a6d5d";
-    ctx.font = "8.5px sans-serif";
+    ctx.font = "8px sans-serif";
     ctx.fillText("PLAN SKETCH ※実物は着工後のお楽しみ", 16, 32);
 
-    // Architect's red seal stamp bottom-right
     ctx.save();
-    ctx.translate(w - 30, h - 25);
+    ctx.translate(w - 30, h - 24);
     ctx.rotate(-0.08);
     ctx.strokeStyle = "rgba(192, 54, 42, 0.85)";
     ctx.lineWidth = 1.5;
