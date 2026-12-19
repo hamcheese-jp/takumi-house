@@ -715,14 +715,40 @@
         const sy = wz(-2 * M + (i / 13) * 3 * M);
         ctx.beginPath(); ctx.moveTo(wx(-2 * M), sy); ctx.lineTo(wx(-1 * M), sy); ctx.stroke();
       }
-      // Kitchen island & bath tub CAD fixtures
+      // 1F interior layout-specific CAD fixtures & room labels!
+      const intr = plan.interior || "ldk_island";
       ctx.strokeStyle = "rgba(186,230,253,0.75)";
-      ctx.strokeRect(wx(0.5 * M), wz(-1.6 * M), 2.3 * M * scale, 0.9 * M * scale); // island kitchen
+      if (intr === "wamodern") {
+        // Raised 6-tatami koagari + irori hearth + shoji lattice + compact kitchen
+        ctx.fillStyle = "rgba(163,230,53,0.18)";
+        ctx.fillRect(wx(0.25 * M), wz(-0.22 * M), 3.6 * M * scale, 2.95 * M * scale);
+        ctx.strokeRect(wx(0.25 * M), wz(-0.22 * M), 3.6 * M * scale, 2.95 * M * scale);
+        ctx.strokeRect(wx(1.32 * M), wz(0.72 * M), 1.46 * M * scale, 1.06 * M * scale); // irori table
+        ctx.strokeRect(wx(-0.92 * M), wz(-2.85 * M), 1.70 * M * scale, 0.62 * M * scale); // wall kitchen
+      } else if (intr === "cafe_loft") {
+        // Island + cafe bar counter + 3 round stools + round table + brick east wall
+        ctx.strokeRect(wx(0.25 * M), wz(-1.95 * M), 2.4 * M * scale, 0.88 * M * scale); // island
+        ctx.fillStyle = "rgba(251,191,36,0.16)";
+        ctx.fillRect(wx(0.25 * M), wz(-1.05 * M), 2.4 * M * scale, 0.50 * M * scale);
+        ctx.strokeRect(wx(0.25 * M), wz(-1.05 * M), 2.4 * M * scale, 0.50 * M * scale);
+        ctx.beginPath(); ctx.arc(wx(0.65 * M), wz(1.12 * M), 0.45 * M * scale, 0, Math.PI * 2); ctx.stroke(); // round cafe table
+        ctx.strokeRect(wx(3.22 * M), wz(0.85 * M), 0.52 * M * scale, 1.60 * M * scale); // vinyl rack
+      } else if (intr === "theater_luxe") {
+        // 100" projector screen on east wall + wide lounge sofa + marble table
+        ctx.strokeRect(wx(0.25 * M), wz(-1.95 * M), 2.4 * M * scale, 0.88 * M * scale); // island
+        ctx.fillStyle = "rgba(56,189,248,0.22)";
+        ctx.fillRect(wx(3.55 * M), wz(-0.25 * M), 0.30 * M * scale, 2.6 * M * scale);
+        ctx.strokeRect(wx(3.55 * M), wz(-0.25 * M), 0.30 * M * scale, 2.6 * M * scale); // 100" screen
+        ctx.strokeRect(wx(0.2 * M), wz(-0.25 * M), 1.0 * M * scale, 2.6 * M * scale); // lounge sofa
+        ctx.strokeRect(wx(1.4 * M), wz(0.4 * M), 0.82 * M * scale, 1.3 * M * scale); // marble table
+      } else {
+        // Default island kitchen + tatami nook
+        ctx.strokeRect(wx(0.5 * M), wz(-1.6 * M), 2.3 * M * scale, 0.9 * M * scale); // island kitchen
+        ctx.fillStyle = "rgba(163,230,53,0.14)";
+        ctx.fillRect(wx(1.8 * M), wz(0.85 * M), 2.1 * M * scale, 2.05 * M * scale);
+        ctx.strokeRect(wx(1.8 * M), wz(0.85 * M), 2.1 * M * scale, 2.05 * M * scale);
+      }
       ctx.strokeRect(wx(-3.8 * M), wz(-2.8 * M), 1.45 * M * scale, 0.85 * M * scale); // bathtub
-      // Tatami nook
-      ctx.fillStyle = "rgba(163,230,53,0.14)";
-      ctx.fillRect(wx(1.8 * M), wz(0.85 * M), 2.1 * M * scale, 2.05 * M * scale);
-      ctx.strokeRect(wx(1.8 * M), wz(0.85 * M), 2.1 * M * scale, 2.05 * M * scale);
 
       if (plan.floorHeat && plan.floorHeat !== "none") {
         ctx.save();
@@ -769,8 +795,18 @@
       roomLabel(-3.0, -0.5, "トイレ", "1帖");
       roomLabel(-3.0, 0.5, "洗面", "2帖");
       roomLabel(-3.0, 2.0, "玄関", "土間");
-      roomLabel(1.5, -0.4, "LDK", "16帖");
-      roomLabel(2.85, 1.85, "畳", "2帖");
+      if (intr === "wamodern") {
+        roomLabel(2.05, 1.25, "小上がり畳", "囲炉裏6帖");
+        roomLabel(0.1, -1.8, "木製K", "茶の間");
+      } else if (intr === "cafe_loft") {
+        roomLabel(1.45, -0.8, "カフェバー", "3スツール");
+        roomLabel(1.1, 1.25, "ラウンジ", "革ソファ");
+      } else if (intr === "theater_luxe") {
+        roomLabel(1.65, 1.05, "100型劇場", "シアターLDK");
+      } else {
+        roomLabel(1.5, -0.4, "LDK", "16帖");
+        roomLabel(2.85, 1.85, "畳", "2帖");
+      }
       roomLabel(-1.5, -0.5, "階段", "UP");
     } else if (fl === 2) {
       drawWinH(-3.4 * M, -2.35 * M, HD); drawWinH(0.35 * M, 3.15 * M, HD);
@@ -783,18 +819,48 @@
       seg(0.45, -1, 4, -1); // study doorway open!
       drawDoorArc(-2 * M, 0.1 * M, 0.85 * M, Math.PI * 0.5, Math.PI, -Math.PI * 0.8);
       ctx.strokeRect(wx(-2 * M), wz(-2 * M), 1 * M * scale, 3 * M * scale);
-      // Master bed & study desk CAD rectangles
+      // 2F interior room layout & Atrium void CAD symbols!
+      const isAtrium = fl === 2 && plan.voidStyle === "atrium";
+      const r2 = plan.room2f || "family";
       ctx.strokeStyle = "rgba(186,230,253,0.68)";
-      ctx.strokeRect(wx(0.8 * M), wz(0.3 * M), 2.0 * M * scale, 2.1 * M * scale);
-      ctx.strokeRect(wx(0.6 * M), wz(-2.65 * M), 1.8 * M * scale, 0.78 * M * scale);
+      if (isAtrium) {
+        const vx0 = wx(0.35 * M), vx1 = wx(3.92 * M), vz0 = wz(0.05 * M), vz1 = wz(2.92 * M);
+        ctx.save();
+        ctx.fillStyle = "rgba(15, 23, 42, 0.55)";
+        ctx.fillRect(vx0, vz0, vx1 - vx0, vz1 - vz0);
+        ctx.strokeStyle = "#fde68a"; ctx.lineWidth = 1.2; ctx.setLineDash([4, 3]);
+        ctx.strokeRect(vx0, vz0, vx1 - vx0, vz1 - vz0);
+        ctx.beginPath(); ctx.moveTo(vx0, vz0); ctx.lineTo(vx1, vz1); ctx.moveTo(vx1, vz0); ctx.lineTo(vx0, vz1); ctx.stroke();
+        ctx.restore();
+      } else if (r2 === "suite") {
+        ctx.strokeRect(wx(0.75 * M), wz(0.2 * M), 2.2 * M * scale, 2.25 * M * scale); // king canopy bed
+      } else if (r2 === "gym_hobby") {
+        ctx.fillStyle = "rgba(30,41,59,0.55)";
+        ctx.fillRect(wx(0.35 * M), wz(0.05 * M), 3.1 * M * scale, 2.55 * M * scale);
+        ctx.strokeRect(wx(0.35 * M), wz(0.05 * M), 3.1 * M * scale, 2.55 * M * scale); // gym mat
+      } else if (r2 === "atelier") {
+        ctx.beginPath(); ctx.arc(wx(1.75 * M), wz(1.95 * M), 0.45 * M * scale, 0, Math.PI * 2); ctx.stroke(); // reading table
+      } else {
+        ctx.strokeRect(wx(0.8 * M), wz(0.3 * M), 2.0 * M * scale, 2.1 * M * scale); // master bed
+      }
+      ctx.strokeRect(wx(0.6 * M), wz(-2.65 * M), 1.8 * M * scale, 0.78 * M * scale); // NE room desk/piano/shelf
       // Balcony
       ctx.fillStyle = "rgba(186,230,253,0.16)";
       ctx.fillRect(wx(-0.2), wz(HD), 3.6 * scale, 1.12 * scale);
       ctx.strokeRect(wx(-0.2), wz(HD), 3.6 * scale, 1.12 * scale);
       roomLabel(1.8, 3.65, "バルコニー", "1.12m出");
-      roomLabel(1.9, 1.3, "主寝室", "8帖");
-      roomLabel(1.5, -2.0, "書斎", "4帖");
-      roomLabel(-2.9, 0.6, "洋室", "6帖");
+      if (isAtrium) roomLabel(2.15, 1.45, "吹抜", "OPEN");
+      else if (r2 === "suite") roomLabel(1.85, 1.35, "スイート", "天蓋キング");
+      else if (r2 === "gym_hobby") roomLabel(1.9, 1.3, "ホームジム", "防振床");
+      else if (r2 === "atelier") roomLabel(1.85, 1.3, "アトリエ", "制作室");
+      else roomLabel(1.9, 1.3, "主寝室", "8帖");
+
+      if (r2 === "suite") roomLabel(1.5, -2.0, "バーラウンジ", "ワイン棚");
+      else if (r2 === "gym_hobby") roomLabel(1.5, -2.0, "音楽室", "防音ピアノ");
+      else if (r2 === "atelier") roomLabel(1.5, -2.0, "図書館", "3連書架");
+      else roomLabel(1.5, -2.0, "書斎", "4帖");
+
+      roomLabel(-2.9, 0.6, isAtrium ? ({ suite: "スイート", gym_hobby: "ミニジム", atelier: "アトリエ" }[r2] || "主寝室") : "洋室", isAtrium ? "西室" : "6帖");
       roomLabel(-1.5, -0.5, "階段", "DN");
     } else {
       drawWinH(-1.2 * M, 2.5 * M, HD);
@@ -988,12 +1054,31 @@
     for (let f = 0; f < floors; f++) {
       const fy = f === 0 ? 0.55 : (f === 1 ? 3.40 : 6.10);
       const nextCeil = fy + 2.55;
-      // Floor deck + oak finish
-      ctx.fillStyle = "#9c6d42"; ctx.fillRect(SX(-2.73), Y(fy + 0.02), sw, 4);
-      ctx.fillStyle = "#d4a373"; ctx.fillRect(SX(-2.64), Y(fy + 0.04), 5.28 * szM, 2);
-      // Ceiling drywall line
-      ctx.strokeStyle = "#475569"; ctx.lineWidth = 0.8;
-      ctx.beginPath(); ctx.moveTo(SX(-2.62), Y(nextCeil)); ctx.lineTo(SX(2.62), Y(nextCeil)); ctx.stroke();
+      const openAtriumSlab = f === 1 && floors >= 2 && plan.voidStyle === "atrium";
+      // Floor deck + oak finish (leave open south slab void when atrium!)
+      if (openAtriumSlab) {
+        ctx.fillStyle = "#9c6d42"; ctx.fillRect(SX(-2.73), Y(fy + 0.02), 2.75 * szM, 4);
+        ctx.fillStyle = "#d4a373"; ctx.fillRect(SX(-2.64), Y(fy + 0.04), 2.66 * szM, 2);
+        // Atrium railing + suspended ceiling fan chandelier
+        ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.moveTo(SX(0.02), Y(fy)); ctx.lineTo(SX(0.02), Y(fy + 1.02)); ctx.stroke();
+        ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 0.9;
+        ctx.beginPath(); ctx.moveTo(SX(1.4), Y(fy + 2.55)); ctx.lineTo(SX(1.4), Y(fy + 1.75)); ctx.stroke();
+        ctx.fillStyle = "#fde68a"; ctx.beginPath(); ctx.arc(SX(1.4), Y(fy + 1.72), 2.4, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#0369a1"; ctx.font = "bold 6.5px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText("吹抜", SX(1.4), Y(fy + 0.75));
+      } else {
+        ctx.fillStyle = "#9c6d42"; ctx.fillRect(SX(-2.73), Y(fy + 0.02), sw, 4);
+        ctx.fillStyle = "#d4a373"; ctx.fillRect(SX(-2.64), Y(fy + 0.04), 5.28 * szM, 2);
+      }
+      // Ceiling drywall line (skip center-south on 1F when atrium opens straight to 2F!)
+      if (!(f === 0 && floors >= 2 && plan.voidStyle === "atrium")) {
+        ctx.strokeStyle = "#475569"; ctx.lineWidth = 0.8;
+        ctx.beginPath(); ctx.moveTo(SX(-2.62), Y(nextCeil)); ctx.lineTo(SX(2.62), Y(nextCeil)); ctx.stroke();
+      } else {
+        ctx.strokeStyle = "#475569"; ctx.lineWidth = 0.8;
+        ctx.beginPath(); ctx.moveTo(SX(-2.62), Y(nextCeil)); ctx.lineTo(SX(0.02), Y(nextCeil)); ctx.stroke();
+      }
 
       if (f === 0 && plan.floorHeat !== "none") {
         ctx.fillStyle = plan.floorHeat === "hotwater" ? "#ea580c" : "#eab308";
@@ -1078,9 +1163,9 @@
       ctx.fillStyle = "#0f2d4a"; ctx.font = "bold 6.8px sans-serif"; ctx.textAlign = "right";
       ctx.fillText(lbl, w - 10, ty);
     });
-    // Seat GL / foundation label neatly inside the ground strip below the thick GL line!
+    // Seat foundation elevation neatly inside the right ground margin without touching the footing slab!
     ctx.fillStyle = "#334155"; ctx.font = "bold 6.5px sans-serif"; ctx.textAlign = "right";
-    ctx.fillText("基礎天端+380 / GL±0", w - 10, glY + 9);
+    ctx.fillText("基礎+380", w - 10, glY + 9);
 
     ctx.fillStyle = "#0f172a"; ctx.font = "bold 9px sans-serif"; ctx.textAlign = "center";
     ctx.fillText("断面矩計図 (A-A'・mm)", sx, glY + 31);

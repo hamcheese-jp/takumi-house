@@ -1,24 +1,24 @@
 // Offline-capable Service Worker for GitHub Pages / PWA standalone app
 // Network-first so updates pushed to GitHub Pages arrive immediately when online,
 // with seamless offline cache fallback when offline.
-const CACHE_NAME = "takumi-house-v17";
+const CACHE_NAME = "takumi-house-v19";
 const ASSETS = [
   "./",
   "./index.html",
-  "./style.css",
+  "./style.css?v=19",
   "./manifest.json",
   "./js/math.js",
   "./js/audio.js",
   "./js/textures.js",
   "./js/engine.js",
-  "./js/blueprints.js?v=17",
-  "./js/plan_extras.js?v=17",
-  "./js/blueprint_draw.js?v=17",
-  "./js/town.js?v=17",
+  "./js/blueprints.js?v=19",
+  "./js/plan_extras.js?v=19",
+  "./js/blueprint_draw.js?v=19",
+  "./js/town.js?v=19",
   "./js/events.js",
   "./js/craft.js",
-  "./js/ui.js?v=17",
-  "./js/game.js?v=17",
+  "./js/ui.js?v=19",
+  "./js/game.js?v=19",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",

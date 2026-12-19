@@ -8,7 +8,7 @@
     constructor() {
       this.canvas = document.getElementById("gl-canvas");
       this.engine = new Engine3D(this.canvas);
-      this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn", floorHeat: "none", vent: "type3", seismic: "grade3" };
+      this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn", floorHeat: "none", vent: "type3", seismic: "grade3", interior: "ldk_island", room2f: "family", voidStyle: "standard" };
       this.bp = buildBlueprints(this.plan);
       this.town = window.TownManager ? new TownManager() : null;
       this.selectedLotId = (this.town && this.town.selectedLotId) || "C3";
@@ -251,7 +251,7 @@
         if (!raw) return false;
         const data = JSON.parse(raw);
         if (data.plan) {
-          this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn", floorHeat: "none", vent: "type3", seismic: "grade3", ...data.plan };
+          this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn", floorHeat: "none", vent: "type3", seismic: "grade3", interior: "ldk_island", room2f: "family", voidStyle: "standard", ...data.plan };
           this.bp = buildBlueprints(this.plan);
           this.ui.bp = this.bp;
         }
@@ -930,13 +930,16 @@
         totalDone += done; totalPlan += plan;
         return { name: tb.name, done, plan };
       });
-      // Extra costs for custom equipment specs (floor heating / Type-1 vent / seismic damper / carport / garden)
+      // Extra costs for custom equipment specs (floor heating / Type-1 vent / seismic damper / carport / garden / custom interiors)
       const optPlanCost =
         (this.plan.floorHeat === "hotwater" ? 850000 : (this.plan.floorHeat === "electric" ? 550000 : 0)) +
         (this.plan.vent === "type1" ? 950000 : 0) +
         (this.plan.seismic === "damper" ? 680000 : 0) +
         (this.plan.carport === "wide" ? 780000 : (this.plan.carport === "single" ? 360000 : 0)) +
-        (this.plan.garden === "deck" ? 450000 : (this.plan.garden === "zen" ? 380000 : (this.plan.garden === "terrace" ? 420000 : 0)));
+        (this.plan.garden === "deck" ? 450000 : (this.plan.garden === "zen" ? 380000 : (this.plan.garden === "terrace" ? 420000 : 0))) +
+        ({ wamodern: 480000, cafe_loft: 380000, theater_luxe: 680000 }[this.plan.interior] || 0) +
+        (this.plan.floors >= 2 ? ({ suite: 520000, gym_hobby: 640000, atelier: 320000 }[this.plan.room2f] || 0) : 0) +
+        (this.plan.floors >= 2 && this.plan.voidStyle === "atrium" ? 420000 : 0);
       if (optPlanCost > 0) {
         trades.push({ name: "7. 特注仕様（床暖/換気/制震/CP）", done: optPlanCost, plan: optPlanCost });
         totalDone += optPlanCost; totalPlan += optPlanCost;

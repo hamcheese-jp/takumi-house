@@ -13,7 +13,39 @@
     floorHeat: "none",
     vent: "type3",
     seismic: "grade3",
+    interior: "ldk_island",
+    room2f: "family",
+    voidStyle: "standard",
   };
+
+  const INT_STYLES = ["ldk_island", "wamodern", "cafe_loft", "theater_luxe"];
+  const ROOM2F_STYLES = ["family", "suite", "gym_hobby", "atelier"];
+  const VOID_STYLES = ["standard", "atrium"];
+
+  // Deterministic interior derivation for legacy 6-char TKM-XXXXXX codes so existing town houses ALL feel unique!
+  function deriveInteriorDefaults(plan, styles) {
+    const sh = plan.shape || "rect";
+    const fl = plan.floors || 2;
+    const rt = plan.roofType || "gable";
+    const gd = plan.garden || "lawn";
+    const dc = (styles && styles.decor) || "decor_nordic";
+    const sd = (styles && styles.siding) || "siding_shikkui";
+    if (fl === 1 && gd === "zen") return { interior: "wamodern", room2f: "family", voidStyle: "standard" };
+    if (fl === 3 && rt === "flat") return { interior: "theater_luxe", room2f: "suite", voidStyle: "atrium" };
+    if (sh === "l_shape" && rt === "shed") return { interior: "cafe_loft", room2f: "gym_hobby", voidStyle: "standard" };
+    if (sh === "l_west" && gd === "zen") return { interior: "wamodern", room2f: "atelier", voidStyle: "standard" };
+    if (sd === "siding_brick" || (dc === "decor_terra" && sd !== "siding_sand")) return { interior: "cafe_loft", room2f: "atelier", voidStyle: "standard" };
+    if (sh === "l_shape" && dc === "decor_japandi") return { interior: "ldk_island", room2f: "suite", voidStyle: "atrium" };
+    if (rt === "shed" && gd === "terrace") return { interior: "theater_luxe", room2f: "gym_hobby", voidStyle: "standard" };
+    if (sd === "siding_sand" && rt === "gable" && fl === 2) return { interior: "ldk_island", room2f: "family", voidStyle: "standard" };
+    // Hash fallback for any other legacy code
+    const seed = (sh.length * 7 + fl * 13 + rt.length * 5 + gd.length * 11 + dc.length * 3 + sd.length);
+    return {
+      interior: INT_STYLES[seed % INT_STYLES.length],
+      room2f: ROOM2F_STYLES[(seed >> 1) % ROOM2F_STYLES.length],
+      voidStyle: (fl >= 2 && (seed % 5 === 0)) ? "atrium" : "standard",
+    };
+  }
 
   function applyPlanExtras(bp, rawPlan) {
     const plan = { ...DEFAULT_PLAN, ...(rawPlan || {}) };
@@ -624,6 +656,290 @@
       }
     }
 
+    // -----------------------------------------------------------------
+    // 4.6. INTERIOR LAYOUTS (1F wamodern / cafe_loft / theater_luxe,
+    //      2F suite / gym_hobby / atelier, & 2F Atrium Void!)
+    // -----------------------------------------------------------------
+    const interior = INT_STYLES.includes(plan.interior) ? plan.interior : "ldk_island";
+    const room2f = ROOM2F_STYLES.includes(plan.room2f) ? plan.room2f : "family";
+    const isAtrium = floors >= 2 && plan.voidStyle === "atrium";
+
+    // Helper: split box cleanly leaving a rectangular cutout hole!
+    const pushFloorWithHole = (p, hx0, hx1, hz0, hz1, labelBase) => {
+      const px0 = p.pos[0] - p.size[0] * 0.5, px1 = p.pos[0] + p.size[0] * 0.5;
+      const pz0 = p.pos[2] - p.size[2] * 0.5, pz1 = p.pos[2] + p.size[2] * 0.5;
+      const ox0 = Math.max(px0, hx0), ox1 = Math.min(px1, hx1);
+      const oz0 = Math.max(pz0, hz0), oz1 = Math.min(pz1, hz1);
+      if (ox1 <= ox0 + 0.02 || oz1 <= oz0 + 0.02) { pushPart(p.stageIndex, p.subIdx, p); return; }
+      const addRect = (x0, x1, z0, z1, suffix) => {
+        if (x1 - x0 < 0.04 || z1 - z0 < 0.04) return;
+        pushPart(p.stageIndex, p.subIdx, {
+          ...p, pos: [(x0 + x1) * 0.5, p.pos[1], (z0 + z1) * 0.5], size: [x1 - x0, p.size[1], z1 - z0],
+          label: `${labelBase}${suffix}`,
+        });
+      };
+      addRect(px0, ox0, pz0, pz1, "（西）");
+      addRect(ox1, px1, pz0, pz1, "（東）");
+      addRect(ox0, ox1, pz0, oz0, "（北）");
+      addRect(ox0, ox1, oz1, pz1, "（南）");
+    };
+
+    // --- A. 1F Interior Themes ---
+    if (interior === "wamodern") {
+      // Remove default Western living/dining/tatami/kitchen island & pendants
+      removePartIf((p) =>
+        p.groupId === "f1_kitchen_island" || p.groupId === "f1_cupboard" ||
+        p.groupId === "f1_dining_table" || (p.groupId && p.groupId.startsWith("f1_chair_")) ||
+        p.groupId === "f1_living_sofa" || p.groupId === "f1_tv_unit" ||
+        (p.groupId && p.groupId.startsWith("f1_pendant_")) ||
+        p.label === "琉球畳コーナー（2帖）"
+      );
+      // Raised 6-tatami koagari deck (17cm step-up with dark wood trim!)
+      pushPart(12, 0, { pos: [2.05 * M, 0.635, 1.25 * M], size: [3.6 * M, 0.17, 2.95 * M], tex: "wood_dark", layer: "f1_int", label: "小上がり畳 木枠台", groupId: "wm_koagari" });
+      pushPart(12, 0, { pos: [2.05 * M, 0.728, 1.25 * M], size: [3.48 * M, 0.032, 2.83 * M], tex: "tatami", uvTile: 0.9, layer: "f1_int", label: "小上がり琉球畳（6帖）", groupId: "wm_koagari" });
+      // Irori-style low table + charcoal hearth + iron kettle + 4 zabuton
+      pushPart(12, 2, { pos: [2.05 * M, 1.04, 1.25 * M], size: [1.32, 0.06, 0.96], tex: "wood_dark", layer: "f1_int", label: "囲炉裏風ロー座卓", groupId: "wm_table" });
+      pushPart(12, 2, { pos: [2.05 * M, 1.075, 1.25 * M], size: [0.44, 0.02, 0.36], color: "#26282a", spec: 0.3, layer: "f1_int", label: "炭炉プレート", groupId: "wm_table" });
+      pushPart(12, 2, { shape: "sphere", pos: [2.05 * M, 1.15, 1.25 * M], size: [0.18, 0.14, 0.18], color: "#1d1f21", spec: 0.55, layer: "f1_int", label: "南部鉄瓶", groupId: "wm_table" });
+      for (const [lx, lz] of [[1.52, 0.88], [2.58, 0.88], [1.52, 1.62], [2.58, 1.62]]) {
+        pushPart(12, 2, { pos: [lx * M, 0.88, lz * M], size: [0.06, 0.28, 0.06], tex: "wood_dark", layer: "f1_int", label: "座卓脚", groupId: "wm_table" });
+      }
+      for (const [zx, zz] of [[2.05, 0.38], [2.05, 2.12], [1.05, 1.25], [3.05, 1.25]]) {
+        pushPart(12, 2, { pos: [zx * M, 0.78, zz * M], size: [0.48, 0.075, 0.48], color: "#5e6f5e", styleKey: "decor", stylePart: "sofa", layer: "f1_int", label: "和モダン座布団", groupId: "wm_table" });
+      }
+      // Shoji vertical wooden slat partition screen
+      for (let i = 0; i < 6; i++) {
+        pushPart(12, 2, { pos: [-0.22 * M, 1.85, 0.25 * M + i * 0.36 * M], size: [0.055, 2.52, 0.065], tex: "wood_hinoki", layer: "f1_int", label: "和格子ルーバー", groupId: "wm_screen" });
+      }
+      // Tokonoma alcove shelf, bonsai & hanging scroll on East wall
+      pushPart(12, 2, { pos: [3.62 * M, 0.82, 1.25 * M], size: [0.56, 0.10, 1.85], tex: "wood_dark", layer: "f1_int", label: "床の間板", groupId: "wm_tokonoma" });
+      pushPart(12, 2, { pos: [3.86 * M, 1.92, 1.25 * M], size: [0.03, 1.32, 0.68], color: "#f3ead6", layer: "f1_int", label: "掛け軸", groupId: "wm_tokonoma" });
+      pushPart(12, 2, { pos: [3.85 * M, 1.95, 1.25 * M], size: [0.035, 0.68, 0.42], color: "#3b4640", layer: "f1_int", label: "水墨画アート", groupId: "wm_tokonoma" });
+      pushPart(12, 2, { shape: "cylinder", pos: [3.60 * M, 0.94, 0.72 * M], size: [0.24, 0.12, 0.24], color: "#35393d", layer: "f1_int", label: "盆栽鉢", groupId: "wm_tokonoma" });
+      pushPart(12, 2, { shape: "sphere", pos: [3.60 * M, 1.20, 0.72 * M], size: [0.42, 0.32, 0.42], color: "#4e7c44", layer: "f1_int", label: "盆栽松", groupId: "wm_tokonoma" });
+      // Compact wall-mounted Japanese timber kitchen (west of L-shape doorway!) + tea counter
+      pushPart(12, 2, { pos: [-0.08 * M, 0.98, -2.55 * M], size: [1.55, 0.84, 0.56], tex: "wood_hinoki", layer: "f1_int", label: "和モダン木製キッチン", groupId: "wm_kitchen" });
+      pushPart(12, 2, { pos: [-0.08 * M, 1.42, -2.55 * M], size: [1.58, 0.045, 0.58], color: "#dcd8cf", spec: 0.42, layer: "f1_int", label: "キッチン人造大理石天板", groupId: "wm_kitchen" });
+      pushPart(12, 2, { pos: [-0.42 * M, 1.45, -2.55 * M], size: [0.48, 0.015, 0.38], color: "#8e969e", spec: 0.72, layer: "f1_int", label: "シンク", groupId: "wm_kitchen" });
+      pushPart(12, 2, { pos: [0.28 * M, 1.45, -2.55 * M], size: [0.42, 0.016, 0.36], color: "#1d2024", spec: 0.78, layer: "f1_int", label: "IHクッキング", groupId: "wm_kitchen" });
+      // Low tea counter & 2 hinoki stools
+      pushPart(12, 2, { pos: [0.30 * M, 1.18, -1.15 * M], size: [1.28, 0.06, 0.52], tex: "wood_cedar", layer: "f1_int", label: "茶の間カウンター", groupId: "wm_kitchen" });
+      pushPart(12, 2, { pos: [-0.22 * M, 0.86, -1.15 * M], size: [0.06, 0.62, 0.46], tex: "wood_dark", layer: "f1_int", label: "カウンター脚", groupId: "wm_kitchen" });
+      pushPart(12, 2, { pos: [0.82 * M, 0.86, -1.15 * M], size: [0.06, 0.62, 0.46], tex: "wood_dark", layer: "f1_int", label: "カウンター脚", groupId: "wm_kitchen" });
+      for (const sx of [0.02, 0.58]) {
+        pushPart(12, 2, { shape: "cylinder", pos: [sx * M, 0.96, -0.68 * M], size: [0.32, 0.05, 0.32], tex: "wood_hinoki", layer: "f1_int", label: "丸スツール", groupId: "wm_kitchen" });
+        pushPart(12, 2, { shape: "cylinder", pos: [sx * M, 0.74, -0.68 * M], size: [0.05, 0.40, 0.05], tex: "wood_dark", layer: "f1_int", label: "スツール脚", groupId: "wm_kitchen" });
+      }
+      // Washi paper lantern pendants
+      for (const [lx, ly, lz] of [[2.05 * M, 2.38, 1.25 * M], [0.30 * M, 2.40, -1.15 * M]]) {
+        pushPart(12, 2, { shape: "cylinder", pos: [lx, ly + 0.36, lz], size: [0.02, 0.52, 0.02], color: "#2d2824", layer: "f1_int", label: "提灯コード", groupId: "wm_light" });
+        pushPart(12, 2, { shape: "sphere", pos: [lx, ly, lz], size: [0.44, 0.34, 0.44], color: "#fff5dc", isLight: true, emissiveDay: [0.28, 0.22, 0.08], emissiveNight: [1.0, 0.84, 0.48], layer: "f1_int", label: "和紙提灯照明", groupId: "wm_light" });
+      }
+    } else if (interior === "cafe_loft") {
+      // Brooklyn / Cafe Loft: brick accent wall, bar counter w/ 3 iron stools, leather sofa, round coffee table, Edison rail, record shelf & monsteras!
+      removePartIf((p) =>
+        p.groupId === "f1_dining_table" || (p.groupId && p.groupId.startsWith("f1_chair_")) ||
+        p.groupId === "f1_living_sofa" || p.groupId === "f1_tv_unit" ||
+        (p.groupId && p.groupId.startsWith("f1_pendant_")) ||
+        p.label === "琉球畳コーナー（2帖）"
+      );
+      // Exposed brick accent wall panel on East wall + menu chalkboard
+      pushPart(12, 2, { pos: [3.90 * M, 1.85, 0.25 * M], size: [0.06, 2.52, 4.4 * M], tex: "siding_brick", layer: "f1_int", label: "ブルックリン煉瓦アクセント壁", groupId: "cf_wall" });
+      pushPart(12, 2, { pos: [3.84 * M, 1.92, -0.35 * M], size: [0.04, 0.92, 1.35], color: "#1f2622", layer: "f1_int", label: "カフェ黒板メニュー", groupId: "cf_wall" });
+      // Bar counter directly south of kitchen island + 3 iron high stools!
+      pushPart(12, 2, { pos: [1.45 * M, 1.24, -0.82 * M], size: [2.25, 0.065, 0.46], tex: "wood_cedar", layer: "f1_int", label: "カフェバーカウンター", groupId: "cf_bar" });
+      pushPart(12, 2, { pos: [1.45 * M, 0.89, -0.96 * M], size: [2.15, 0.66, 0.06], color: "#2a2d32", layer: "f1_int", label: "カウンター黒板腰壁", groupId: "cf_bar" });
+      for (const sx of [0.68, 1.45, 2.22]) {
+        pushPart(12, 2, { shape: "cylinder", pos: [sx * M, 1.00, -0.42 * M], size: [0.34, 0.055, 0.34], tex: "wood_dark", layer: "f1_int", label: "ハイスツール座面", groupId: "cf_bar" });
+        pushPart(12, 2, { shape: "cylinder", pos: [sx * M, 0.77, -0.42 * M], size: [0.045, 0.44, 0.045], color: "#1e2228", layer: "f1_int", label: "アイアン脚", groupId: "cf_bar" });
+        pushPart(12, 2, { shape: "cylinder", pos: [sx * M, 0.58, -0.42 * M], size: [0.30, 0.02, 0.30], color: "#1e2228", layer: "f1_int", label: "スツールベース", groupId: "cf_bar" });
+      }
+      // Vintage camel leather sofa + round oak coffee table + woven rug
+      pushPart(12, 2, { pos: [0.95 * M, 0.57, 1.45 * M], size: [2.6, 0.02, 1.85], tex: "rug_woven", uvTile: 1.0, color: "#cbbba3", layer: "f1_int", label: "ヴィンテージラグ", groupId: "cf_lounge" });
+      pushPart(12, 2, { pos: [0.55 * M, 0.78, 1.98 * M], size: [1.96, 0.34, 0.80], color: "#9c5e34", layer: "f1_int", label: "キャメル革ソファ", groupId: "cf_lounge" });
+      pushPart(12, 2, { pos: [0.55 * M, 1.12, 2.30 * M], size: [1.96, 0.42, 0.18], color: "#804925", layer: "f1_int", label: "革ソファ背もたれ", groupId: "cf_lounge" });
+      pushPart(12, 2, { shape: "cylinder", pos: [0.65 * M, 0.94, 1.12 * M], size: [0.84, 0.05, 0.84], tex: "wood_cedar", layer: "f1_int", label: "カフェ丸テーブル", groupId: "cf_lounge" });
+      pushPart(12, 2, { shape: "cylinder", pos: [0.65 * M, 0.74, 1.12 * M], size: [0.06, 0.36, 0.06], color: "#1e2228", layer: "f1_int", label: "丸テーブル脚", groupId: "cf_lounge" });
+      // Vinyl record console & vintage speakers + twin monsteras
+      pushPart(12, 2, { pos: [3.48 * M, 0.96, 1.65 * M], size: [0.46, 0.80, 1.45], tex: "wood_dark", layer: "f1_int", label: "レコードラック", groupId: "cf_audio" });
+      pushPart(12, 2, { pos: [3.48 * M, 1.42, 1.65 * M], size: [0.38, 0.10, 0.42], color: "#1f2226", spec: 0.6, layer: "f1_int", label: "レコードプレーヤー", groupId: "cf_audio" });
+      for (const sz of [1.05, 2.25]) {
+        pushPart(12, 2, { pos: [3.48 * M, 1.60, sz * M], size: [0.24, 0.36, 0.24], color: "#2b2a29", layer: "f1_int", label: "ブックシェルフスピーカー", groupId: "cf_audio" });
+      }
+      for (const [px, pz] of [[-0.42, 2.38], [3.35, 0.65]]) {
+        pushPart(12, 2, { shape: "cylinder", pos: [px * M, 0.78, pz * M], size: [0.30, 0.44, 0.30], color: "#a85c42", layer: "f1_int", label: "テラコッタ鉢", groupId: "cf_audio" });
+        pushPart(12, 2, { shape: "sphere", pos: [px * M, 1.38, pz * M], size: [0.64, 0.56, 0.64], color: "#3d7a46", layer: "f1_int", label: "大型モンステラ", groupId: "cf_audio" });
+      }
+      // Black duct rail + 3 glowing Edison bulbs!
+      pushPart(12, 2, { pos: [1.45 * M, 2.74, -0.82 * M], size: [2.4, 0.05, 0.08], color: "#1e2228", layer: "f1_int", label: "ダクトレール", groupId: "cf_lights" });
+      for (const lx of [0.65, 1.45, 2.25]) {
+        pushPart(12, 2, { shape: "cylinder", pos: [lx * M, 2.52, -0.82 * M], size: [0.02, 0.40, 0.02], color: "#1e2228", layer: "f1_int", label: "ペンダントコード", groupId: "cf_lights" });
+        pushPart(12, 2, { shape: "sphere", pos: [lx * M, 2.28, -0.82 * M], size: [0.16, 0.22, 0.16], color: "#ffdfa0", isLight: true, emissiveDay: [0.35, 0.26, 0.10], emissiveNight: [1.0, 0.78, 0.36], layer: "f1_int", label: "エジソン電球", groupId: "cf_lights" });
+      }
+    } else if (interior === "theater_luxe") {
+      // Hotel-Luxe Home Theater: 100" projector screen, tower speakers, ceiling projector, plush lounge sofa, marble table & LED cove!
+      removePartIf((p) =>
+        p.groupId === "f1_dining_table" || (p.groupId && p.groupId.startsWith("f1_chair_")) ||
+        p.groupId === "f1_living_sofa" || p.groupId === "f1_tv_unit" ||
+        (p.groupId && p.groupId.startsWith("f1_pendant_")) ||
+        p.label === "琉球畳コーナー（2帖）"
+      );
+      // Matte dark acoustic feature wall + 100" projection screen on East wall!
+      pushPart(12, 2, { pos: [3.89 * M, 1.85, 1.05 * M], size: [0.06, 2.52, 3.3 * M], color: "#1c2026", layer: "f1_int", label: "シアター音響ウォール", groupId: "th_screen" });
+      pushPart(12, 2, { pos: [3.83 * M, 1.78, 1.05 * M], size: [0.04, 1.48, 2.48], color: "#0b0d10", layer: "f1_int", label: "100型スクリーン枠", groupId: "th_screen" });
+      pushPart(12, 2, { pos: [3.80 * M, 1.78, 1.05 * M], size: [0.02, 1.36, 2.34], tex: "tv_screen", uvTile: 1.0, worldUV: false, spec: 0.45, layer: "f1_int", label: "100インチ映像面", groupId: "th_screen" });
+      // Twin tallboy speakers + subwoofer + low media console
+      for (const sz of [-0.35, 2.45]) {
+        pushPart(12, 2, { pos: [3.62 * M, 1.15, sz * M], size: [0.28, 1.20, 0.26], color: "#1d2024", spec: 0.5, layer: "f1_int", label: "トールボーイスピーカー", groupId: "th_screen" });
+      }
+      pushPart(12, 2, { pos: [3.55 * M, 0.78, 1.05 * M], size: [0.44, 0.42, 1.95], color: "#252930", spec: 0.4, layer: "f1_int", label: "AVローボード", groupId: "th_screen" });
+      // Ceiling-mounted 4K laser projector
+      pushPart(12, 2, { shape: "cylinder", pos: [0.65 * M, 2.98, 1.05 * M], size: [0.05, 0.24, 0.05], color: "#2d3035", layer: "f1_int", label: "天吊り金具", groupId: "th_proj" });
+      pushPart(12, 2, { pos: [0.65 * M, 2.82, 1.05 * M], size: [0.38, 0.14, 0.34], color: "#20242b", spec: 0.65, layer: "f1_int", label: "4Kプロジェクター", groupId: "th_proj" });
+      // Wide luxury lounge sofa facing East screen + marble coffee table + shaggy rug
+      pushPart(12, 2, { pos: [1.55 * M, 0.57, 1.05 * M], size: [2.75, 0.025, 2.6], color: "#2f3540", layer: "f1_int", label: "ホテルラグ", groupId: "th_sofa" });
+      pushPart(12, 2, { pos: [0.68 * M, 0.80, 1.05 * M], size: [0.95, 0.38, 2.45], color: "#344152", styleKey: "decor", stylePart: "sofa", layer: "f1_int", label: "シアターワイドソファ", groupId: "th_sofa" });
+      pushPart(12, 2, { pos: [0.24 * M, 1.12, 1.05 * M], size: [0.20, 0.42, 2.45], color: "#283342", styleKey: "decor", stylePart: "sofaBack", layer: "f1_int", label: "ラウンジ背もたれ", groupId: "th_sofa" });
+      pushPart(12, 2, { pos: [1.75 * M, 0.86, 1.05 * M], size: [0.78, 0.06, 1.26], color: "#eceef0", spec: 0.72, layer: "f1_int", label: "大理石ローテーブル", groupId: "th_sofa" });
+      pushPart(12, 2, { pos: [1.75 * M, 0.70, 1.05 * M], size: [0.58, 0.28, 1.06], color: "#1e2228", layer: "f1_int", label: "テーブル黒基台", groupId: "th_sofa" });
+      // Warm hotel indirect LED cove light bars!
+      for (const lz of [-0.45, 2.55]) {
+        pushPart(12, 2, { pos: [2.1 * M, 2.94, lz * M], size: [3.2 * M, 0.06, 0.08], color: "#ffe7aa", isLight: true, emissiveDay: [0.26, 0.20, 0.07], emissiveNight: [1.0, 0.78, 0.38], layer: "f1_int", label: "間接LEDコーブ灯", groupId: "th_lights" });
+      }
+    }
+
+    // --- B. 2F Atrium Void (吹き抜け) — cut slab & subfloor + add safety balustrade & chandelier! ---
+    if (isAtrium) {
+      const vx0 = 0.35 * M, vx1 = 3.92 * M, vz0 = 0.05 * M, vz1 = 2.92 * M;
+      const toSplit = bp.parts.filter((p) =>
+        p.label === "2F 主寝室・書斎フローリング" ||
+        (p.label && p.label.startsWith("2F 構造用合板（剛床）") && p.pos[0] + p.size[0] * 0.5 > vx0 && p.pos[2] + p.size[2] * 0.5 > vz0)
+      );
+      if (toSplit.length > 0) {
+        const splitIds = new Set(toSplit.map((p) => p.id));
+        removePartIf((p) => splitIds.has(p.id) || (p.label === "2F 床梁・胴差" && Math.abs(p.pos[2] - M) < 0.1 && p.size[0] > 4));
+        for (const p of toSplit) pushFloorWithHole(p, vx0, vx1, vz0, vz1, p.label);
+      }
+      // Remove default ceiling light directly inside void & trim ceiling wires/circuits/cables/ducts crossing the open atrium
+      removePartIf((p) =>
+        p.groupId === "f2_ceil_light_0" ||
+        ((p.stageIndex === 11 && p.subIdx === 0) &&
+          p.pos[1] > 2.6 && p.pos[1] < 3.4 &&
+          p.pos[0] + p.size[0] * 0.5 > vx0 && p.pos[2] + p.size[2] * 0.5 > vz0)
+      );
+      // Sleek wood & black iron balustrade framing the open atrium!
+      pushPart(12, 0, { pos: [vx0, 3.40 + 1.02, (vz0 + vz1) * 0.5], size: [0.07, 0.06, vz1 - vz0], tex: "wood_cedar", layer: "f2_int", label: "吹抜手すり（西・笠木）", groupId: "atrium_rail" });
+      pushPart(12, 0, { pos: [(vx0 + vx1) * 0.5, 3.40 + 1.02, vz0], size: [vx1 - vx0, 0.06, 0.07], tex: "wood_cedar", layer: "f2_int", label: "吹抜手すり（北・笠木）", groupId: "atrium_rail" });
+      for (let z = vz0 + 0.18; z <= vz1 - 0.12; z += 0.38) {
+        pushPart(12, 0, { pos: [vx0, 3.40 + 0.51, z], size: [0.03, 1.00, 0.03], color: "#23272c", layer: "f2_int", label: "吹抜アイアン手すり子", groupId: "atrium_rail" });
+      }
+      for (let x = vx0 + 0.18; x <= vx1 - 0.12; x += 0.38) {
+        pushPart(12, 0, { pos: [x, 3.40 + 0.51, vz0], size: [0.03, 1.00, 0.03], color: "#23272c", layer: "f2_int", label: "吹抜アイアン手すり子", groupId: "atrium_rail" });
+      }
+      // Dramatic hanging chandelier + 4-blade ceiling fan suspended inside the tall atrium!
+      const fx = 2.05 * M, fz = 1.45 * M, fy = 5.15;
+      pushPart(12, 3, { shape: "cylinder", pos: [fx, fy + 0.45, fz], size: [0.03, 0.85, 0.03], color: "#1d2024", layer: "f2_int", label: "吹抜ロングロッド", groupId: "atrium_fan" });
+      pushPart(12, 3, { shape: "sphere", pos: [fx, fy, fz], size: [0.34, 0.24, 0.34], color: "#fff3cc", isLight: true, emissiveDay: [0.28, 0.22, 0.08], emissiveNight: [1.0, 0.84, 0.48], layer: "f2_int", label: "吹抜シャンデリア灯", groupId: "atrium_fan" });
+      for (const a of [0, Math.PI * 0.5]) {
+        pushPart(12, 3, { pos: [fx, fy + 0.14, fz], size: [1.45, 0.03, 0.16], rot: [0, a, 0], tex: "wood_dark", layer: "f2_int", label: "シーリングファン羽根", groupId: "atrium_fan" });
+      }
+      bp.hasAtrium = true;
+    }
+
+    // --- C. 2F Interior Room Themes (respects isAtrium so ZERO furniture ever floats over the void!) ---
+    if (floors >= 2 && (room2f !== "family" || isAtrium)) {
+      // Remove default master bed & study desk (and kids room if we need to reassign west room under atrium!)
+      removePartIf((p) =>
+        p.groupId === "f2_master_bed" || p.groupId === "f2_study_desk" ||
+        (isAtrium && p.groupId === "f2_kids_room")
+      );
+      if (room2f === "family" && isAtrium) {
+        // Relocate master bed cleanly into the full West room when SE is an atrium void!
+        pushPart(12, 3, { pos: [-3.0 * M, 3.60, 0.8 * M], size: [1.56, 0.26, 2.02], tex: "wood_dark", layer: "f2_int", label: "主寝室 ベッド枠", groupId: "f2_atrium_bed" });
+        pushPart(12, 3, { pos: [-3.0 * M, 3.84, 0.82 * M], size: [1.46, 0.20, 1.90], color: "#f3efe6", layer: "f2_int", label: "マットレス", groupId: "f2_atrium_bed" });
+        pushPart(12, 3, { pos: [-3.0 * M, 3.96, 1.15 * M], size: [1.48, 0.12, 1.18], color: "#68889a", styleKey: "decor", stylePart: "quilt", layer: "f2_int", label: "掛け布団", groupId: "f2_atrium_bed" });
+        pushPart(12, 3, { pos: [1.85 * M, 4.14, -2.2 * M], size: [1.55, 0.055, 0.68], tex: "wood_cedar", layer: "f2_int", label: "書斎カウンターデスク", groupId: "f2_atrium_bed" });
+        pushPart(12, 3, { pos: [1.85 * M, 3.80, -1.58 * M], size: [0.46, 0.08, 0.46], color: "#4d5966", layer: "f2_int", label: "書斎チェア", groupId: "f2_atrium_bed" });
+      } else if (room2f === "suite") {
+        // Hotel Suite: Canopy King Bed + Ottoman + Dresser + Wine/Bar Lounge in NE study!
+        const bx = isAtrium ? -3.0 * M : 1.85 * M;
+        const bz = isAtrium ? 0.85 * M : 1.35 * M;
+        const bw = isAtrium ? 1.56 : 2.04;
+        pushPart(12, 3, { pos: [bx, 3.60, bz], size: [bw, 0.28, 2.12], tex: "wood_dark", layer: "f2_int", label: "キングベッドフレーム", groupId: "f2_suite" });
+        pushPart(12, 3, { pos: [bx, 3.86, bz], size: [bw - 0.10, 0.22, 2.00], color: "#f6f3ed", layer: "f2_int", label: "高級マットレス", groupId: "f2_suite" });
+        pushPart(12, 3, { pos: [bx, 3.99, bz + 0.32], size: [bw - 0.06, 0.14, 1.24], color: "#4a5360", styleKey: "decor", stylePart: "quilt", layer: "f2_int", label: "ホテル羽毛布団", groupId: "f2_suite" });
+        // 4 Canopy posts + top rails!
+        for (const ox of [-bw * 0.48, bw * 0.48]) {
+          for (const oz of [-1.02, 1.02]) {
+            pushPart(12, 3, { pos: [bx + ox, 4.54, bz + oz], size: [0.065, 2.05, 0.065], tex: "wood_dark", layer: "f2_int", label: "天蓋ベッド柱", groupId: "f2_suite" });
+          }
+          pushPart(12, 3, { pos: [bx + ox, 5.56, bz], size: [0.065, 0.065, 2.12], tex: "wood_dark", layer: "f2_int", label: "天蓋横枠", groupId: "f2_suite" });
+        }
+        // Foot ottoman & wine lounge in NE study zone
+        pushPart(12, 3, { pos: [bx, 3.62, bz + 1.24], size: [bw * 0.72, 0.36, 0.36], color: "#78695a", layer: "f2_int", label: "フットオットマン", groupId: "f2_suite" });
+        pushPart(12, 3, { shape: "cylinder", pos: [1.65 * M, 4.08, -2.0 * M], size: [0.76, 0.05, 0.76], color: "#eceef0", spec: 0.65, layer: "f2_int", label: "ラウンジ大理石丸テーブル", groupId: "f2_suite_bar" });
+        pushPart(12, 3, { shape: "cylinder", pos: [1.65 * M, 3.74, -2.0 * M], size: [0.06, 0.66, 0.06], color: "#c29c5e", spec: 0.75, layer: "f2_int", label: "真鍮テーブル脚", groupId: "f2_suite_bar" });
+        pushPart(12, 3, { pos: [3.22 * M, 4.30, -2.0 * M], size: [0.36, 1.78, 1.15], tex: "wood_dark", layer: "f2_int", label: "ワインキャビネット", groupId: "f2_suite_bar" });
+      } else if (room2f === "gym_hobby") {
+        // Home Gym + Soundproof Music Studio!
+        const gx = isAtrium ? -3.0 * M : 1.95 * M;
+        const gz = isAtrium ? 0.55 * M : 1.15 * M;
+        // Black rubber gym flooring mat + treadmill + bench press + mirror + dumbbells
+        pushPart(12, 3, { pos: [gx, 3.415, gz], size: [isAtrium ? 1.55 : 2.95, 0.025, 2.35], color: "#22262a", layer: "f2_int", label: "ジム防振ラバーマット", groupId: "f2_gym" });
+        // Treadmill
+        pushPart(12, 3, { pos: [gx - 0.15, 3.50, gz - 0.35], size: [0.76, 0.14, 1.52], color: "#2c3138", layer: "f2_int", label: "トレッドミル走行台", groupId: "f2_gym" });
+        pushPart(12, 3, { pos: [gx - 0.15, 4.10, gz - 0.98], size: [0.68, 1.15, 0.14], color: "#1d2024", layer: "f2_int", label: "トレッドミル操作盤", groupId: "f2_gym" });
+        // Weight bench (with twin steel support legs!) & barbell rack + plates!
+        const bnx = gx + (isAtrium ? 0.0 : 0.92);
+        pushPart(12, 3, { pos: [bnx, 3.74, gz + 0.52], size: [0.38, 0.10, 1.08], color: "#3d444c", layer: "f2_int", label: "トレーニングベンチ", groupId: "f2_gym" });
+        pushPart(12, 3, { pos: [bnx, 3.56, gz + 0.12], size: [0.28, 0.28, 0.08], color: "#1d2024", layer: "f2_int", label: "ベンチ脚（前）", groupId: "f2_gym" });
+        pushPart(12, 3, { pos: [bnx, 3.56, gz + 0.92], size: [0.28, 0.28, 0.08], color: "#1d2024", layer: "f2_int", label: "ベンチ脚（後）", groupId: "f2_gym" });
+        for (const ox of [-0.28, 0.28]) {
+          pushPart(12, 3, { pos: [bnx + ox, 3.88, gz + 0.92], size: [0.05, 0.92, 0.06], color: "#23272c", layer: "f2_int", label: "バーベルラック柱", groupId: "f2_gym" });
+        }
+        pushPart(12, 3, { shape: "cylinder", pos: [bnx, 4.10, gz + 0.92], rot: [0, 0, Math.PI * 0.5], size: [0.04, 1.08, 0.04], color: "#adb5bd", spec: 0.8, layer: "f2_int", label: "バーベルシャフト", groupId: "f2_gym" });
+        for (const ox of [-0.46, 0.46]) {
+          pushPart(12, 3, { shape: "cylinder", pos: [bnx + ox, 4.10, gz + 0.92], rot: [0, 0, Math.PI * 0.5], size: [0.28, 0.055, 0.28], color: "#1c1f24", layer: "f2_int", label: "バーベルプレート", groupId: "f2_gym" });
+        }
+        pushPart(12, 3, { shape: "sphere", pos: [gx + (isAtrium ? 0.42 : -0.92), 3.72, gz + 0.65], size: [0.56, 0.56, 0.56], color: "#4e8da8", layer: "f2_int", label: "バランスボール", groupId: "f2_gym" });
+        // NE Music Studio: Acoustic foam panel + Upright Piano + white keys + bench + guitar amp!
+        pushPart(12, 3, { pos: [1.65 * M, 4.62, -2.92 * M], size: [2.6, 1.65, 0.06], color: "#32373e", layer: "f2_int", label: "防音吸音パネル", groupId: "f2_music" });
+        pushPart(12, 3, { pos: [1.65 * M, 4.02, -2.35 * M], size: [1.46, 1.22, 0.54], color: "#1c1e22", spec: 0.72, layer: "f2_int", label: "アップライトピアノ", groupId: "f2_music" });
+        pushPart(12, 3, { pos: [1.65 * M, 4.10, -2.02 * M], size: [1.34, 0.08, 0.24], color: "#f6f7f8", spec: 0.5, layer: "f2_int", label: "ピアノ鍵盤", groupId: "f2_music" });
+        pushPart(12, 3, { pos: [1.65 * M, 3.82, -1.62 * M], size: [0.76, 0.08, 0.36], color: "#1c1e22", layer: "f2_int", label: "ピアノ椅子", groupId: "f2_music" });
+        pushPart(12, 3, { pos: [3.10 * M, 3.78, -2.15 * M], size: [0.46, 0.58, 0.32], color: "#2b2926", layer: "f2_int", label: "ギターアンプ", groupId: "f2_music" });
+      } else if (room2f === "atelier") {
+        // Atelier & Home Library Lounge: 3-bay tall bookshelf wall, wooden easel w/ canvas & round reading table!
+        for (const bz of [-2.45, -1.55]) {
+          pushPart(12, 3, { pos: [3.55 * M, 4.46, bz * M], size: [0.36, 2.12, 0.85], tex: "wood_dark", layer: "f2_int", label: "壁面トール本棚", groupId: "f2_lib" });
+          pushPart(12, 3, { pos: [3.35 * M, 4.46, bz * M], size: [0.03, 1.98, 0.76], tex: "bookshelf_spines", uvTile: 1.15, worldUV: false, layer: "f2_int", label: "蔵書コレクション", groupId: "f2_lib" });
+        }
+        pushPart(12, 3, { pos: [1.35 * M, 4.46, -2.65 * M], size: [2.15, 2.12, 0.34], tex: "wood_dark", layer: "f2_int", label: "図書館書架", groupId: "f2_lib" });
+        pushPart(12, 3, { pos: [1.35 * M, 4.46, -2.47 * M], size: [2.02, 1.98, 0.03], tex: "bookshelf_spines", uvTile: 1.25, worldUV: false, layer: "f2_int", label: "蔵書背表紙", groupId: "f2_lib" });
+        // Easel + colorful painting canvas + reading round table
+        const ax = isAtrium ? -3.0 * M : 1.75 * M;
+        const az = isAtrium ? 0.65 * M : 1.25 * M;
+        pushPart(12, 3, { pos: [ax, 4.18, az - 0.35], size: [0.08, 1.56, 0.08], rot: [0.16, 0, 0], tex: "wood_cedar", layer: "f2_int", label: "木製イーゼル支柱", groupId: "f2_art" });
+        pushPart(12, 3, { pos: [ax, 4.42, az - 0.25], size: [0.88, 0.68, 0.05], tex: "tv_screen", uvTile: 0.9, worldUV: false, layer: "f2_int", label: "アトリエ制作キャンバス", groupId: "f2_art" });
+        pushPart(12, 3, { shape: "cylinder", pos: [ax, 4.02, az + 0.72], size: [0.84, 0.05, 0.84], tex: "wood_oak", layer: "f2_int", label: "読書ラウンドテーブル", groupId: "f2_art" });
+        pushPart(12, 3, { shape: "cylinder", pos: [ax, 3.71, az + 0.72], size: [0.06, 0.60, 0.06], tex: "wood_dark", layer: "f2_int", label: "ラウンドテーブル脚", groupId: "f2_art" });
+      }
+    }
+
+    // --- D. Differentiate 3F Sky Lounge if 3-story ---
+    if (floors === 3) {
+      const y3Fin = 6.10;
+      if (room2f === "gym_hobby") {
+        pushPart(12, 3, { pos: [1.5 * M, y3Fin + 0.02, 0.6 * M], size: [1.85, 0.025, 0.85], color: "#5e9e8e", layer: "f3_int", label: "3F スカイヨガマット", groupId: "f3_extra" });
+        pushPart(12, 3, { shape: "sphere", pos: [2.6 * M, y3Fin + 0.30, 0.6 * M], size: [0.58, 0.58, 0.58], color: "#8ba6d6", layer: "f3_int", label: "3F フィットネスボール", groupId: "f3_extra" });
+      } else if (room2f === "suite") {
+        pushPart(12, 3, { pos: [1.5 * M, y3Fin + 0.45, 0.8 * M], size: [1.45, 0.06, 0.62], color: "#eceef0", spec: 0.72, layer: "f3_int", label: "3F スカイバーカウンター", groupId: "f3_extra" });
+      } else if (room2f === "atelier") {
+        pushPart(12, 3, { pos: [3.2 * M, y3Fin + 1.0, -0.2 * M], size: [0.36, 1.9, 1.6], tex: "wood_dark", layer: "f3_int", label: "3F 展望ミニ書庫", groupId: "f3_extra" });
+        pushPart(12, 3, { pos: [3.0 * M, y3Fin + 1.0, -0.2 * M], size: [0.03, 1.76, 1.48], tex: "bookshelf_spines", worldUV: false, layer: "f3_int", label: "3F 文庫本棚", groupId: "f3_extra" });
+      }
+    }
+
     // Recompute exact floor area (m²), footprint area, building coverage & FAR against 120m² lot!
     const baseModules = 8 * 6 + ((plan.shape === "l_shape" || plan.shape === "l_west") ? 3 * 2 : 0);
     const footprintM2 = Math.round(baseModules * M * M * 10) / 10;
@@ -641,7 +957,8 @@
     return bp;
   }
 
-  // Full reversible SNS Plan Code covering 564,350,976 real house combinations!
+  // Base 16-field SNS code (564,350,976) stays 100% BACKWARD-COMPATIBLE with existing TKM-XXXXXX town plots!
+  // New interior suffix (-XX, 0..31 in base36) multiplies unique homes to 18,059,231,232 (180億通り超)!
   const CODE_FIELDS = [
     { src: "plan", key: "shape", vals: ["rect", "l_shape", "l_west"] },
     { src: "plan", key: "floors", vals: [1, 2, 3] },
@@ -660,7 +977,7 @@
     { src: "style", key: "decor", vals: ["decor_nordic", "decor_japandi", "decor_modern", "decor_terra"] },
     { src: "style", key: "tree", vals: ["tree_maple", "tree_green", "tree_sakura"] },
   ];
-  const TOTAL_PLAN_COMBOS = CODE_FIELDS.reduce((acc, f) => acc * f.vals.length, 1);
+  const TOTAL_PLAN_COMBOS = CODE_FIELDS.reduce((acc, f) => acc * f.vals.length, 1) * INT_STYLES.length * ROOM2F_STYLES.length * VOID_STYLES.length;
 
   function encodePlanCode(plan, styles) {
     let n = 0;
@@ -669,15 +986,23 @@
       const idx = Math.max(0, f.vals.indexOf(obj[f.key]));
       n = n * f.vals.length + idx;
     }
-    return "TKM-" + n.toString(36).toUpperCase().padStart(6, "0");
+    const base = "TKM-" + n.toString(36).toUpperCase().padStart(6, "0");
+    const iIdx = Math.max(0, INT_STYLES.indexOf((plan && plan.interior) || "ldk_island"));
+    const rIdx = Math.max(0, ROOM2F_STYLES.indexOf((plan && plan.room2f) || "family"));
+    const vIdx = Math.max(0, VOID_STYLES.indexOf((plan && plan.voidStyle) || "standard"));
+    const ext = iIdx * (ROOM2F_STYLES.length * VOID_STYLES.length) + rIdx * VOID_STYLES.length + vIdx;
+    return base + "-" + ext.toString(36).toUpperCase().padStart(2, "0");
   }
 
   function decodePlanCode(raw) {
     if (!raw || typeof raw !== "string") return null;
-    const cleaned = raw.trim().toUpperCase().replace(/^#?TKM-?/, "");
+    const norm = raw.trim().toUpperCase().replace(/^#?TKM-?/, "");
+    const parts = norm.split("-");
+    const cleaned = parts[0];
     if (!/^[0-9A-Z]{1,8}$/.test(cleaned)) return null;
     let n = parseInt(cleaned, 36);
-    if (!Number.isFinite(n) || n < 0 || n >= TOTAL_PLAN_COMBOS) return null;
+    const baseTotal = CODE_FIELDS.reduce((acc, f) => acc * f.vals.length, 1);
+    if (!Number.isFinite(n) || n < 0 || n >= baseTotal) return null;
     const plan = { ...DEFAULT_PLAN };
     const styles = {};
     for (let i = CODE_FIELDS.length - 1; i >= 0; i--) {
@@ -687,6 +1012,18 @@
       n = Math.floor(n / base);
       if (f.src === "plan") plan[f.key] = f.vals[idx];
       else styles[f.key] = f.vals[idx];
+    }
+    if (parts[1] && /^[0-9A-Z]{1,2}$/.test(parts[1])) {
+      const ext = parseInt(parts[1], 36);
+      const maxExt = INT_STYLES.length * ROOM2F_STYLES.length * VOID_STYLES.length;
+      if (Number.isFinite(ext) && ext >= 0 && ext < maxExt) {
+        plan.voidStyle = VOID_STYLES[ext % VOID_STYLES.length];
+        plan.room2f = ROOM2F_STYLES[Math.floor(ext / VOID_STYLES.length) % ROOM2F_STYLES.length];
+        plan.interior = INT_STYLES[Math.floor(ext / (ROOM2F_STYLES.length * VOID_STYLES.length)) % INT_STYLES.length];
+      }
+    } else {
+      // Legacy 6-char code -> auto-assign distinct interior theme & atrium deterministically!
+      Object.assign(plan, deriveInteriorDefaults(plan, styles));
     }
     return { plan, styles };
   }
@@ -699,9 +1036,15 @@
       if (f.src === "plan") plan[f.key] = pick;
       else styles[f.key] = pick;
     }
+    plan.interior = INT_STYLES[Math.floor(Math.random() * INT_STYLES.length)];
+    plan.room2f = ROOM2F_STYLES[Math.floor(Math.random() * ROOM2F_STYLES.length)];
+    plan.voidStyle = plan.floors >= 2 ? VOID_STYLES[Math.floor(Math.random() * VOID_STYLES.length)] : "standard";
     return { plan, styles };
   }
 
   window.applyPlanExtras = applyPlanExtras;
-  window.PLAN_META = { CODE_FIELDS, TOTAL_PLAN_COMBOS, encodePlanCode, decodePlanCode, randomPlanAndStyles };
+  window.PLAN_META = {
+    CODE_FIELDS, INT_STYLES, ROOM2F_STYLES, VOID_STYLES,
+    TOTAL_PLAN_COMBOS, encodePlanCode, decodePlanCode, randomPlanAndStyles, deriveInteriorDefaults,
+  };
 })();

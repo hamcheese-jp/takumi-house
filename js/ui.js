@@ -151,10 +151,10 @@
       this._planSubTab = "form";
       this._planFloor = 1;
       const presets = {
-        hiraya:  { plan: { shape: "rect", floors: 1, roofType: "gable", carport: "single", garden: "zen" }, styles: { siding: "siding_sand", roof: "roof_kawara", sash: "sash_wood", tree: "tree_maple" } },
-        classic: { plan: { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn" }, styles: { siding: "siding_shikkui", roof: "roof_kawara", sash: "sash_dark", tree: "tree_maple" } },
-        sky:     { plan: { shape: "rect", floors: 3, roofType: "flat",  carport: "wide", garden: "terrace" }, styles: { siding: "siding_greige", roof: "roof_galva", sash: "sash_dark", tree: "tree_green" } },
-        lshape:  { plan: { shape: "l_shape", floors: 2, roofType: "shed", carport: "single", garden: "deck" }, styles: { siding: "siding_galva_navy", roof: "roof_solar", sash: "sash_white", tree: "tree_sakura" } },
+        hiraya:  { plan: { shape: "rect", floors: 1, roofType: "gable", carport: "single", garden: "zen", interior: "wamodern", room2f: "family", voidStyle: "standard" }, styles: { siding: "siding_sand", roof: "roof_kawara", sash: "sash_wood", floor: "floor_hinoki", wall: "wall_wabi", decor: "decor_japandi", tree: "tree_maple" } },
+        classic: { plan: { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn", interior: "ldk_island", room2f: "family", voidStyle: "standard" }, styles: { siding: "siding_shikkui", roof: "roof_kawara", sash: "sash_dark", floor: "floor_oak", wall: "wall_white", decor: "decor_nordic", tree: "tree_maple" } },
+        sky:     { plan: { shape: "rect", floors: 3, roofType: "flat",  carport: "wide", garden: "terrace", interior: "theater_luxe", room2f: "suite", voidStyle: "atrium" }, styles: { siding: "siding_greige", roof: "roof_galva", sash: "sash_dark", floor: "floor_mortar", wall: "wall_white", decor: "decor_modern", tree: "tree_green" } },
+        lshape:  { plan: { shape: "l_shape", floors: 2, roofType: "shed", carport: "single", garden: "deck", interior: "cafe_loft", room2f: "gym_hobby", voidStyle: "standard" }, styles: { siding: "siding_galva_navy", roof: "roof_solar", sash: "sash_white", floor: "floor_herringbone", wall: "wall_sage", decor: "decor_terra", tree: "tree_sakura" } },
       };
       document.querySelectorAll(".ptab[data-ptab]").forEach((b) => {
         b.addEventListener("click", () => {
@@ -213,7 +213,9 @@
         const shareUrl = `${location.origin}${location.pathname}?p=${code}`;
         const shName = { rect: "長方形", l_shape: "L字(東)", l_west: "逆L字(西)" }[plan.shape] || "長方形";
         const rfName = { gable: "切妻", shed: "片流れ", flat: "屋上テラス" }[plan.roofType] || "切妻";
-        const txt = `【匠の家づくり】設計ID: ${code}\n${shName}・${plan.floors}F・${rfName} (${st.bp.floorAreaM2}m²)\n5.6億通りから作ったマイホーム計画！\n${shareUrl}`;
+        const intName = { ldk_island: "標準LDK", wamodern: "和モダン囲炉裏", cafe_loft: "カフェバー", theater_luxe: "100型シアター" }[plan.interior || "ldk_island"] || "標準LDK";
+        const r2Name = { family: "家族3室", suite: "天蓋スイート", gym_hobby: "ジム&音楽室", atelier: "アトリエ図書館" }[plan.room2f || "family"] || "家族3室";
+        const txt = `【匠の家づくり】設計ID: ${code}\n${shName}・${plan.floors}F・${rfName} (${st.bp.floorAreaM2}m²)\n内装: ${intName} / ${r2Name}${plan.voidStyle === "atrium" && plan.floors >= 2 ? " / 吹抜" : ""}\n180億通りから作ったマイホーム計画！\n${shareUrl}`;
         const btn = this.$("btn-plan-copy");
         const done = () => {
           const prev = btn.textContent;
@@ -327,7 +329,7 @@
         const code = window.PLAN_META ? window.PLAN_META.encodePlanCode(plan, st.styles) : "";
         specSheet.innerHTML = `
           <div class="spec-grid">
-            <div class="spec-cell"><div class="spec-cell-lbl">設計ID（全5.6億通り）</div><div class="spec-cell-val" style="color:#a03824">${code}</div></div>
+            <div class="spec-cell"><div class="spec-cell-lbl">設計ID（全180億通り）</div><div class="spec-cell-val" style="color:#a03824">${code}</div></div>
             <div class="spec-cell"><div class="spec-cell-lbl">区画・敷地面積 / 建ぺい率</div><div class="spec-cell-val">${lot.id} ${lot.lotM2}m² / ${diag.cov}%（上限${lot.covLimit}%）</div></div>
             <div class="spec-cell"><div class="spec-cell-lbl">延床面積 / 容積率</div><div class="spec-cell-val">${bp.floorAreaM2}m² (${bp.tsubo}坪) / ${diag.far}%（上限${lot.farLimit}%）</div></div>
             <div class="spec-cell"><div class="spec-cell-lbl">建物形状・階数・庭</div><div class="spec-cell-val">${shName}・${floors}F・${gdName}</div></div>
@@ -357,7 +359,7 @@
     }
 
     renderPlanStudio() {
-      const titles = ["1. 暮らし方のイメージ", "2. カスタム設計（5.6億通り）", "3. 図面確認・建築確認申請"];
+      const titles = ["1. 暮らし方のイメージ", "2. カスタム設計（180億通り）", "3. 図面確認・建築確認申請"];
       this.$("plan-step-title").textContent = titles[this._planStep];
       [0, 1, 2].forEach((i) => {
         this.$(`plan-step-${i}`).classList.toggle("hidden", i !== this._planStep);
@@ -374,7 +376,7 @@
       document.querySelectorAll(".pstab[data-pstab]").forEach((b) => {
         b.classList.toggle("active", b.dataset.pstab === this._planSubTab);
       });
-      ["form", "style", "mep"].forEach((t) => {
+      ["form", "layout", "style", "mep"].forEach((t) => {
         const el = this.$(`pstab-${t}`);
         if (el) el.classList.toggle("hidden", t !== this._planSubTab);
       });
@@ -406,6 +408,9 @@
       const fhName = { none: "なし", electric: "電気式PTC", hotwater: "温水式LDK" }[plan.floorHeat || "none"];
       const vtName = { type3: "第3種換気", type1: "第1種全熱交換" }[plan.vent || "type3"];
       const smName = { grade3: "耐震等級3", damper: "耐震3＋制震ダンパー" }[plan.seismic || "grade3"];
+      const intName = { ldk_island: "標準LDK", wamodern: "和モダン囲炉裏", cafe_loft: "カフェバー", theater_luxe: "100型シアター" }[plan.interior || "ldk_island"];
+      const r2Name = { family: "家族3室", suite: "天蓋スイート", gym_hobby: "ジム&音楽室", atelier: "アトリエ図書館" }[plan.room2f || "family"];
+      const vdName = (plan.floors >= 2 && plan.voidStyle === "atrium") ? "吹抜リビング" : "標準天井";
       this.$("plan-metrics").innerHTML = `
         <span class="plan-metric-pill plan-metric-code">${code}</span>
         <span class="plan-metric-pill">${bp.floorAreaM2}m² (${bp.tsubo}坪)</span>
@@ -413,8 +418,9 @@
       `;
       this.$("plan-summary").innerHTML = `
         <b>区画・用途</b>：${lot.id}（${lot.zoneShort} / 敷地${lot.lotM2}m²）<br>
-        <b>設計ID</b>：<span style="color:#a03824;font-weight:900">${code}</span>（全5.6億通り）<br>
+        <b>設計ID</b>：<span style="color:#a03824;font-weight:900">${code}</span>（全180億通り）<br>
         <b>形状・規模</b>：${shName}（${plan.floors}階建・${rfName}・${bp.floorAreaM2}m²）<br>
+        <b>間取り・空間</b>：${intName} ／ ${plan.floors >= 2 ? `${r2Name} ／ ${vdName}` : "平屋ワンフロア"}<br>
         <b>外観・庭</b>：${bp.getStyleItem(st.styles, "siding").name} ／ ${bp.getStyleItem(st.styles, "roof").name} ／ ${gdName}<br>
         <b>外構・駐車</b>：カーポート ${cpName} ／ ${bp.getStyleItem(st.styles, "tree").name}<br>
         <b>快適・設備</b>：床暖 ${fhName} ／ 24h換気 ${vtName} ／ ${bp.getStyleItem(st.styles, "insul").name}<br>
@@ -556,7 +562,12 @@
       if (show && rec) {
         this._tourLotId = lotId;
         this.$("tour-title").textContent = `🏠 ${rec.title}（3D完成見学）`;
-        this.$("tour-sub").textContent = `施主：${rec.owner} ／ 区画 ${lotId} ／ ${rec.code || ""}`;
+        const dec = window.PLAN_META && rec.code ? window.PLAN_META.decodePlanCode(rec.code) : null;
+        const intTag = dec ? ({ ldk_island: "標準LDK", wamodern: "和モダン", cafe_loft: "カフェバー", theater_luxe: "100型劇場" }[dec.plan.interior] || "") : "";
+        const r2Tag = dec && dec.plan.floors >= 2 ? ({ family: "家族3室", suite: "スイート", gym_hobby: "ジム&音楽", atelier: "アトリエ" }[dec.plan.room2f] || "") : "";
+        const vdTag = dec && dec.plan.floors >= 2 && dec.plan.voidStyle === "atrium" ? "・吹抜" : "";
+        const specLine = intTag ? ` ／ ${intTag}${r2Tag ? "・" + r2Tag : ""}${vdTag}` : "";
+        this.$("tour-sub").textContent = `施主：${rec.owner} ／ 区画 ${lotId}${specLine}`;
         this.$("btn-tour-like").textContent = `♥ ${rec.likes || 0}`;
       }
     }

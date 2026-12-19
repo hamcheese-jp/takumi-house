@@ -12,7 +12,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
   <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <title>匠の家づくり — 土台から建てる木造注文住宅</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=19" />
 </head>
 <body>
   <canvas id="gl-canvas"></canvas>
@@ -290,18 +290,18 @@
         <!-- Live specs pill bar + randomizer -->
         <div class="plan-meta-row">
           <div id="plan-metrics" class="plan-metrics"></div>
-          <button id="btn-plan-random" class="btn-chip btn-chip-warm plan-rand-btn" type="button" title="5.6億通りからランダム生成！">🎲 おまかせ</button>
+          <button id="btn-plan-random" class="btn-chip btn-chip-warm plan-rand-btn" type="button" title="180億通りからランダム生成！">🎲 おまかせ</button>
         </div>
 
         <div class="plan-sheet-scroll">
           <!-- Step 1: Lifestyle presets -->
           <div id="plan-step-0" class="plan-body">
-            <p class="plan-note">一級建築士・葵『組み合わせは<b>5.6億通り以上！</b>予想イラストと図面を見ながら、世界に一つだけの家を計画しましょう。完成3D姿は着工後のお楽しみです！』</p>
+            <p class="plan-note">一級建築士・葵『外観×間取り×吹抜の組み合わせは<b>180億通り以上！</b>予想イラストと図面を見ながら、世界に一つだけの家を計画しましょう。完成3D姿は着工後のお楽しみです！』</p>
             <div class="plan-presets">
-              <button class="preset-btn" data-preset="hiraya" type="button">🌿 ゆったり平屋<small>切妻・1階・和モダン坪庭</small></button>
-              <button class="preset-btn" data-preset="classic" type="button">🏡 王道2階建て<small>切妻・2階・白漆喰＆和瓦</small></button>
-              <button class="preset-btn" data-preset="sky" type="button">🌇 都市型3F＋屋上<small>屋上テラス・3階・2台SC</small></button>
-              <button class="preset-btn" data-preset="lshape" type="button">📐 L字型モダン<small>片流れ・2階・ガルバ紺</small></button>
+              <button class="preset-btn" data-preset="hiraya" type="button">🌿 和モダン平屋<small>小上がり畳6帖・囲炉裏・坪庭</small></button>
+              <button class="preset-btn" data-preset="classic" type="button">🏡 王道2階建て<small>アイランドLDK・家族3室</small></button>
+              <button class="preset-btn" data-preset="sky" type="button">🌇 吹抜3F＋シアター<small>屋上・100型劇場・スイート</small></button>
+              <button class="preset-btn" data-preset="lshape" type="button">📐 L字カフェ＆ジム<small>片流れ・バー・音楽スタジオ</small></button>
             </div>
           </div>
 
@@ -309,8 +309,9 @@
           <div id="plan-step-1" class="plan-body hidden">
             <div class="plan-subtabs">
               <button class="pstab active" data-pstab="form" type="button">📐 形・庭</button>
-              <button class="pstab" data-pstab="style" type="button">🎨 外観・内装</button>
-              <button class="pstab" data-pstab="mep" type="button">⚙ 設備・性能</button>
+              <button class="pstab" data-pstab="layout" type="button">🛋 間取り</button>
+              <button class="pstab" data-pstab="style" type="button">🎨 素材色</button>
+              <button class="pstab" data-pstab="mep" type="button">⚙ 設備</button>
             </div>
 
             <div id="pstab-form" class="plan-subbody">
@@ -353,6 +354,34 @@
                   <button class="plan-opt" data-val="deck" type="button">デッキ</button>
                   <button class="plan-opt" data-val="zen" type="button">枯山水</button>
                   <button class="plan-opt" data-val="terrace" type="button">タイル</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="pstab-layout" class="plan-subbody hidden">
+              <div class="plan-row">
+                <span class="plan-lbl">1F間取り</span>
+                <div class="plan-opts" data-plan-key="interior">
+                  <button class="plan-opt" data-val="ldk_island" type="button">標準LDK</button>
+                  <button class="plan-opt" data-val="wamodern" type="button">和モダン</button>
+                  <button class="plan-opt" data-val="cafe_loft" type="button">カフェバー</button>
+                  <button class="plan-opt" data-val="theater_luxe" type="button">100型劇場</button>
+                </div>
+              </div>
+              <div class="plan-row">
+                <span class="plan-lbl">2F間取り</span>
+                <div class="plan-opts" data-plan-key="room2f">
+                  <button class="plan-opt" data-val="family" type="button">家族3室</button>
+                  <button class="plan-opt" data-val="suite" type="button">天蓋スイート</button>
+                  <button class="plan-opt" data-val="gym_hobby" type="button">ジム&amp;音楽</button>
+                  <button class="plan-opt" data-val="atelier" type="button">アトリエ</button>
+                </div>
+              </div>
+              <div class="plan-row">
+                <span class="plan-lbl">空間構成</span>
+                <div class="plan-opts" data-plan-key="voidStyle">
+                  <button class="plan-opt" data-val="standard" type="button">標準天井</button>
+                  <button class="plan-opt" data-val="atrium" type="button">吹抜リビング</button>
                 </div>
               </div>
             </div>
@@ -664,14 +693,14 @@
   <script src="js/audio.js"></script>
   <script src="js/textures.js"></script>
   <script src="js/engine.js"></script>
-  <script src="js/blueprints.js?v=17"></script>
-  <script src="js/plan_extras.js?v=17"></script>
-  <script src="js/blueprint_draw.js?v=17"></script>
-  <script src="js/town.js?v=17"></script>
+  <script src="js/blueprints.js?v=19"></script>
+  <script src="js/plan_extras.js?v=19"></script>
+  <script src="js/blueprint_draw.js?v=19"></script>
+  <script src="js/town.js?v=19"></script>
   <script src="js/events.js"></script>
   <script src="js/craft.js"></script>
-  <script src="js/ui.js?v=17"></script>
-  <script src="js/game.js?v=17"></script>
+  <script src="js/ui.js?v=19"></script>
+  <script src="js/game.js?v=19"></script>
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.protocol === "http:")) {
       const hadCtrl = !!navigator.serviceWorker.controller;
