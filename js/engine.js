@@ -552,6 +552,19 @@
     updateCamera(dt) {
       const c = this.cam;
       const k = 1 - Math.exp(-10 * dt);
+      if (this.fpv && this.fpv.active) {
+        const f = this.fpv;
+        f.yaw += (f.tYaw - f.yaw) * Math.min(1, k * 1.4);
+        f.pitch += (f.tPitch - f.pitch) * Math.min(1, k * 1.4);
+        const cp = Math.cos(f.pitch);
+        c.eye = [f.x, f.y, f.z];
+        c.target = [f.x + Math.sin(f.yaw) * cp, f.y + Math.sin(f.pitch), f.z + Math.cos(f.yaw) * cp];
+        M3.mat4LookAt(this.matView, c.eye, c.target, [0, 1, 0]);
+        M3.mat4Perspective(this.matProj, M3.degToRad(66), this.aspect, 0.08, 160);
+        M3.mat4Mul(this.matVP, this.matProj, this.matView);
+        M3.mat4Invert(this.matInvVP, this.matVP);
+        return;
+      }
       c.yaw += (c.tYaw - c.yaw) * k;
       c.pitch += (c.tPitch - c.pitch) * k;
       c.dist += (c.tDist - c.dist) * k;

@@ -17,6 +17,10 @@
       this.tourMode = false;
       this._tourBackup = null;
       this._townReturnMode = "title";
+      this.fpvMode = false;
+      this.fpvSpot = "f1";
+      this.fpvMove = { fwd: false, back: false, left: false, right: false };
+      this._fpvBackup = null;
       this.craneYaw = 0; // live 3D mobile crane boom swing
       this.craneDrop = 0.25; // live 3D cable extension
 
@@ -91,6 +95,10 @@
         onReturnToTown: () => this.returnToTownFromPlan(),
         onTourPlot: (lotId, rec) => this.startTour(lotId, rec),
         onExitTour: () => this.exitTour(),
+        onEnterFpv: (spot) => this.enterFpv(spot),
+        onExitFpv: () => this.exitFpv(),
+        onFpvSpot: (spot) => this.teleportFpv(spot),
+        onFpvMove: (dir, on) => { this.fpvMove[dir] = !!on; },
         onToggleTourNight: () => {
           this.engine.timeOfDay = this.engine.timeOfDay > 0.65 ? 0.38 : 0.86;
           this.refreshUI();
@@ -416,7 +424,73 @@
       this.engine.cam.tTarget = [0, this.plan.floors === 3 ? 3.5 : 2.2, 0.2];
     }
 
+    enterFpv(spotId = "f1") {
+      soundFX.unlock(); soundFX.play("pop");
+      if (!this.fpvMode) {
+        this._fpvBackup = {
+          viewMode: this.viewMode,
+          fromTour: this.tourMode,
+          autoOrbit: this.autoOrbit,
+        };
+      }
+      this.fpvMode = true;
+      this.autoOrbit = false;
+      this.holdState = null;
+      this.timingState = null;
+      this.craftPart = null;
+      this.hoveredPart = null;
+      this.craft.close(false);
+      this.ui.showTimingPanel(false);
+      this.ui.showActionRing(null, 0, "");
+      this.ui.showTooltip(null);
+      this.ui.showInspector(null);
+      this.ui.updateBeacons([]);
+      this.ui.$("hud").classList.add("hidden");
+      this.ui.$("tour-banner").classList.add("hidden");
+      this.viewMode = "full";
+      this.engine.fpv = this.engine.fpv || { active: false, x: 1.3, y: 2.05, z: 1.8, yaw: Math.PI, tYaw: Math.PI, pitch: -0.04, tPitch: -0.04 };
+      this.engine.fpv.active = true;
+      this.teleportFpv(spotId);
+    }
+
+    teleportFpv(spotId = "f1") {
+      const fl = this.plan.floors || 2;
+      const roofY = this.bp.roofBaseY || (3.36 + (fl - 1) * 2.70);
+      const spots = {
+        porch: { x: -1.15, y: 1.85, z: 7.45, yaw: Math.PI - 0.14, pitch: 0.14 },
+        f1:    { x: 0.55,  y: 1.96, z: 2.15, yaw: Math.PI - 0.34, pitch: -0.05 },
+        f2:    { x: 0.35,  y: 4.86, z: -0.35, yaw: 0.62, pitch: -0.08 },
+        f3:    { x: 1.1,   y: 7.56, z: 1.85, yaw: Math.PI - 0.15, pitch: -0.04 },
+        roof:  { x: 1.5,   y: roofY + 1.65, z: 1.55, yaw: Math.PI - 0.35, pitch: -0.08 },
+      };
+      const sp = spots[spotId] || spots.f1;
+      this.fpvSpot = spots[spotId] ? spotId : "f1";
+      const f = this.engine.fpv;
+      f.x = sp.x; f.y = sp.y; f.z = sp.z;
+      f.yaw = sp.yaw; f.tYaw = sp.yaw;
+      f.pitch = sp.pitch; f.tPitch = sp.pitch;
+      this.ui.showFpvHud(true, this.plan, this.fpvSpot);
+    }
+
+    exitFpv() {
+      if (!this.fpvMode) return;
+      this.fpvMode = false;
+      this.fpvMove = { fwd: false, back: false, left: false, right: false };
+      if (this.engine.fpv) this.engine.fpv.active = false;
+      this.ui.showFpvHud(false);
+      const b = this._fpvBackup;
+      this._fpvBackup = null;
+      if (b) this.viewMode = b.viewMode;
+      if (b && b.fromTour && this.tourMode) {
+        this.ui.$("tour-banner").classList.remove("hidden");
+      } else if (!this.inTitle && !this.inPlanning) {
+        this.ui.$("hud").classList.remove("hidden");
+        this.refreshUI();
+      }
+    }
+
     exitTour() {
+      if (this.fpvMode) this.exitFpv();
       this.tourMode = false;
       this.ui.showTourBanner(false);
       if (this._tourBackup) {
@@ -1092,6 +1166,11 @@
           return;
         }
 
+        if (this.fpvMode) {
+          this.ptr.mode = "fpv_look";
+          canvas.classList.add("orbiting");
+          return;
+        }
         if (!this.tourMode && this.activeTool === "build" && !this.allDone && !this.eventOpen) {
           const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.24 : 0);
           if (hit) {
@@ -1157,6 +1236,11 @@
             this.ptr.mode = "orbit";
             canvas.classList.add("orbiting");
           }
+          if (this.ptr.mode === "fpv_look" && this.engine.fpv && this.engine.fpv.active) {
+            this.engine.fpv.tYaw -= dx * 0.0052;
+            this.engine.fpv.tPitch = M3.clamp(this.engine.fpv.tPitch - dy * 0.0046, -0.78, 0.92);
+            return;
+          }
           if (this.ptr.mode === "orbit") {
             this.autoOrbit = false;
             this.engine.cam.tYaw -= dx * 0.0072;
@@ -1181,8 +1265,8 @@
           }
         }
 
-        // Skip sticky hover tooltip for touch fingers or during 3D tour
-        if (isTouch || this.tourMode) return;
+        // Skip sticky hover tooltip for touch fingers or during 3D tour / FPV walk
+        if (isTouch || this.tourMode || this.fpvMode) return;
 
         // Hover feedback per tool (mouse/pen)
         if (this.activeTool === "build") {
@@ -1235,7 +1319,7 @@
           }
         }
 
-        if (wasSingle && !this.tourMode && this.ptr.mode === "tap_or_orbit" && this.ptr.moved <= tapThresh) {
+        if (wasSingle && !this.tourMode && !this.fpvMode && this.ptr.mode === "tap_or_orbit" && this.ptr.moved <= tapThresh) {
           if (this.activeTool === "build" && this.ptr.pendingBuildPart) {
             const g = GUIDE_DATA.getSubGuide(this.ptr.pendingBuildPart.stageIndex, this.ptr.pendingBuildPart.subIdx);
             if (g.mode !== "hold") this._interactBuildPart(this.ptr.pendingBuildPart, false);
@@ -1815,18 +1899,39 @@
       this.lastTime = now;
       const eng = this.engine;
 
-      if (this.inTitle || this.inPlanning || this.autoOrbit) eng.cam.tYaw += dt * (this.inTitle ? 0.14 : (this.inPlanning ? 0.18 : 0.24));
-      if (this.keys.has("q") || this.keys.has("arrowleft")) eng.cam.tYaw -= dt * 1.4;
-      if (this.keys.has("e") || this.keys.has("arrowright")) eng.cam.tYaw += dt * 1.4;
-      if (this.keys.has("arrowup")) eng.cam.tPitch = M3.clamp(eng.cam.tPitch + dt * 0.9, 0.14, 1.38);
-      if (this.keys.has("arrowdown")) eng.cam.tPitch = M3.clamp(eng.cam.tPitch - dt * 0.9, 0.14, 1.38);
+      if (this.fpvMode && this.engine.fpv && this.engine.fpv.active) {
+        const fwd = (this.fpvMove.fwd || this.keys.has("w") || this.keys.has("arrowup") ? 1 : 0) -
+                    (this.fpvMove.back || this.keys.has("s") || this.keys.has("arrowdown") ? 1 : 0);
+        const side = (this.fpvMove.right || this.keys.has("d") || this.keys.has("arrowright") ? 1 : 0) -
+                     (this.fpvMove.left || this.keys.has("a") || this.keys.has("arrowleft") ? 1 : 0);
+        if (fwd !== 0 || side !== 0) {
+          const f = this.engine.fpv;
+          const speed = 2.8 * dt;
+          const len = Math.hypot(fwd, side) || 1;
+          const nf = fwd / len, ns = side / len;
+          const sx = Math.sin(f.yaw), sz = Math.cos(f.yaw);
+          const rx = -sz, rz = sx; // right vector = forward x up
+          const outside = this.fpvSpot === "porch";
+          const limX = outside ? 6.4 : 3.25;
+          const minZ = outside ? -4.2 : -2.25;
+          const maxZ = outside ? 7.8 : (this.fpvSpot === "f1" ? 4.4 : 2.35);
+          f.x = M3.clamp(f.x + (sx * nf + rx * ns) * speed, -limX, limX);
+          f.z = M3.clamp(f.z + (sz * nf + rz * ns) * speed, minZ, maxZ);
+        }
+      } else {
+        if (this.inTitle || this.inPlanning || this.autoOrbit) eng.cam.tYaw += dt * (this.inTitle ? 0.14 : (this.inPlanning ? 0.18 : 0.24));
+        if (this.keys.has("q") || this.keys.has("arrowleft")) eng.cam.tYaw -= dt * 1.4;
+        if (this.keys.has("e") || this.keys.has("arrowright")) eng.cam.tYaw += dt * 1.4;
+        if (this.keys.has("arrowup")) eng.cam.tPitch = M3.clamp(eng.cam.tPitch + dt * 0.9, 0.14, 1.38);
+        if (this.keys.has("arrowdown")) eng.cam.tPitch = M3.clamp(eng.cam.tPitch - dt * 0.9, 0.14, 1.38);
+      }
 
       eng.beginFrame();
       this._emitEnvironment(eng);
 
       const atmo = eng.getAtmosphere();
       const nightGlow = M3.smoothstep(0.15, 0.85, atmo.night);
-      const activeSub = (this.inTitle || this.inPlanning || this.tourMode) ? null : this.getActiveSub();
+      const activeSub = (this.inTitle || this.inPlanning || this.tourMode || this.fpvMode) ? null : this.getActiveSub();
       const activeSet = new Set(activeSub ? activeSub.partIds : []);
       const pulse = 0.5 + 0.5 * Math.sin(eng.elapsed * 4.2);
 
@@ -2034,7 +2139,7 @@
       this.ui.renderOverlays(dimLines, axisLabels);
 
       if (this.beaconTimer > 0) this.beaconTimer -= dt;
-      const rem = this.inTitle || this.inPlanning || this.tourMode || this.allDone || this.activeTool !== "build" ? [] : this.getRemainingParts();
+      const rem = this.inTitle || this.inPlanning || this.tourMode || this.fpvMode || this.allDone || this.activeTool !== "build" ? [] : this.getRemainingParts();
       if (this.guidesOn && (this.beaconTimer > 0 || (rem.length > 0 && rem.length <= 3))) {
         this.ui.updateBeacons(rem.slice(0, 6).map((p) => eng.worldToScreen(p.pos)).filter(Boolean));
       } else {

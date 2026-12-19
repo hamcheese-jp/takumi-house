@@ -116,6 +116,10 @@
       });
 
       // Completion Certificate modal actions
+      this.$("btn-cert-fpv").addEventListener("click", () => {
+        this.closeComplete();
+        this.cb.onEnterFpv("f1");
+      });
       this.$("btn-cert-street").addEventListener("click", () => {
         this.closeComplete();
         this.cb.onSetView("street");
@@ -502,6 +506,7 @@
         this.renderTownModal();
       });
       // 3D House Tour Banner actions
+      this.$("btn-tour-fpv").addEventListener("click", () => this.cb.onEnterFpv("f1"));
       this.$("btn-tour-back").addEventListener("click", () => this.cb.onExitTour());
       this.$("btn-tour-night").addEventListener("click", () => this.cb.onToggleTourNight());
       this.$("btn-tour-like").addEventListener("click", async () => {
@@ -509,6 +514,37 @@
         const likes = await this._town.likePlot(this._tourLotId);
         if (likes !== null) this.$("btn-tour-like").textContent = `♥ ${likes}`;
       });
+      // First-Person Interior Walkthrough HUD actions
+      this.$("btn-view-fpv").addEventListener("click", () => this.cb.onEnterFpv("f1"));
+      this.$("btn-fpv-exit").addEventListener("click", () => this.cb.onExitFpv());
+      this.$("btn-fpv-night").addEventListener("click", () => this.cb.onToggleTourNight());
+      document.querySelectorAll(".fpv-spot-btn[data-fpv]").forEach((b) => {
+        b.addEventListener("click", () => this.cb.onFpvSpot(b.dataset.fpv));
+      });
+      document.querySelectorAll(".fpv-dir[data-dir]").forEach((b) => {
+        const dir = b.dataset.dir;
+        const on = (e) => { e.preventDefault(); b.classList.add("pressing"); this.cb.onFpvMove(dir, true); };
+        const off = () => { b.classList.remove("pressing"); this.cb.onFpvMove(dir, false); };
+        b.addEventListener("pointerdown", on);
+        b.addEventListener("pointerup", off);
+        b.addEventListener("pointercancel", off);
+        b.addEventListener("pointerleave", off);
+      });
+    }
+
+    showFpvHud(show, plan, activeSpot = "f1") {
+      const el = this.$("fpv-hud");
+      if (!el) return;
+      el.classList.toggle("hidden", !show);
+      if (show && plan) {
+        const fl = plan.floors || 2;
+        this.$("btn-fpv-f2").classList.toggle("hidden", fl < 2);
+        this.$("btn-fpv-f3").classList.toggle("hidden", fl < 3);
+        this.$("btn-fpv-roof").classList.toggle("hidden", plan.roofType !== "flat");
+        document.querySelectorAll(".fpv-spot-btn[data-fpv]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.fpv === activeSpot);
+        });
+      }
     }
 
     showTourBanner(show, lotId, rec) {

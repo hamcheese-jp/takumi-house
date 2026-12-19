@@ -210,6 +210,7 @@
         <div class="bar-group">
           <button id="btn-scaffolding" class="view-btn active" title="外部足場の表示切替">足場</button>
           <button id="btn-auto-orbit" class="view-btn" title="カメラ自動回転">回転</button>
+          <button id="btn-view-fpv" class="view-btn" title="一人称視点で家の中を歩く">👁 内覧</button>
         </div>
       </div>
     </div>
@@ -602,9 +603,38 @@
       <div id="tour-sub" class="tour-sub">施主：葵アーキテクト（区画F2）</div>
     </div>
     <div class="tour-btns">
+      <button id="btn-tour-fpv" class="btn-chip btn-chip-indigo" type="button">👁 中に入る</button>
       <button id="btn-tour-like" class="btn-chip btn-chip-warm" type="button">♥ いいね</button>
       <button id="btn-tour-night" class="btn-chip" type="button">🌙 夜景</button>
       <button id="btn-tour-back" class="btn-primary" type="button">← 街へ戻る</button>
+    </div>
+  </div>
+
+  <!-- First-Person Interior Walkthrough HUD (スマホ4方向パッド + PC WASD + 360°スワイプ見回し) -->
+  <div id="fpv-hud" class="fpv-hud hidden">
+    <div class="fpv-top">
+      <div class="fpv-spots">
+        <button class="fpv-spot-btn" data-fpv="porch" type="button">玄関前</button>
+        <button class="fpv-spot-btn active" data-fpv="f1" type="button">1F LDK</button>
+        <button class="fpv-spot-btn" id="btn-fpv-f2" data-fpv="f2" type="button">2F</button>
+        <button class="fpv-spot-btn hidden" id="btn-fpv-f3" data-fpv="f3" type="button">3F</button>
+        <button class="fpv-spot-btn hidden" id="btn-fpv-roof" data-fpv="roof" type="button">屋上</button>
+      </div>
+      <div class="fpv-top-btns">
+        <button id="btn-fpv-night" class="btn-chip" type="button">🌙</button>
+        <button id="btn-fpv-exit" class="btn-primary" type="button">✕ 外へ</button>
+      </div>
+    </div>
+    <div class="fpv-bottom">
+      <div class="fpv-dpad" aria-label="移動パッド">
+        <span></span>
+        <button class="fpv-dir" data-dir="fwd" type="button" aria-label="前へ">▲</button>
+        <span></span>
+        <button class="fpv-dir" data-dir="left" type="button" aria-label="左へ">◀</button>
+        <button class="fpv-dir" data-dir="back" type="button" aria-label="後ろへ">▼</button>
+        <button class="fpv-dir" data-dir="right" type="button" aria-label="右へ">▶</button>
+      </div>
+      <div class="fpv-hint">画面ドラッグで360°見回し<br>PC：WASDで移動</div>
     </div>
   </div>
 
@@ -617,7 +647,8 @@
       <div id="cert-grades" class="cert-grades"></div>
       <div id="cert-metrics" class="cert-metrics"></div>
       <div class="cert-actions">
-        <button id="btn-cert-street" class="btn-primary">🏘 街なみでみんなの家を見る</button>
+        <button id="btn-cert-fpv" class="btn-primary">👁 家の中を歩く（一人称）</button>
+        <button id="btn-cert-street" class="btn-secondary">🏘 街なみでみんなの家を見る</button>
         <button id="btn-cert-town" class="btn-secondary">🗺 みんなの街マップ</button>
         <button id="btn-cert-night" class="btn-secondary">夕暮れ・夜景で眺める</button>
         <button id="btn-cert-xray" class="btn-secondary">基礎・配筋を透視する</button>
