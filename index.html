@@ -300,6 +300,9 @@
     </div>
   </div>
 
+  <!-- Tactile Construction Workbench Panel (screw / trowel / cut / level / wire / compact) -->
+  <div id="craft-panel" class="craft-panel hidden"></div>
+
   <!-- Foreman's Notebook Modal (棟梁・源さんの現場ノート) -->
   <div id="guide-backdrop" class="modal-backdrop hidden">
     <div class="modal-card modal-wide">
@@ -392,10 +395,16 @@
   <script src="js/engine.js"></script>
   <script src="js/blueprints.js"></script>
   <script src="js/events.js"></script>
+  <script src="js/craft.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/game.js"></script>
   <script>
     if ("serviceWorker" in navigator && (location.protocol === "https:" || location.protocol === "http:")) {
+      const hadCtrl = !!navigator.serviceWorker.controller;
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (hadCtrl && !reloaded) { reloaded = true; location.reload(); }
+      });
       window.addEventListener("load", () => {
         navigator.serviceWorker.register("./sw.js").catch(() => {});
       });

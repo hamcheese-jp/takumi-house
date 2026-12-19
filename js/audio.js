@@ -167,6 +167,21 @@
           this._tone(210 * jitter, 115 * jitter, "triangle", t, 0.09, 0.16);
           this._tone(440 * jitter, 660 * jitter, "sine", t + 0.02, 0.08, 0.06);
           break;
+        case "ratchet":
+          this._tone(1650 * jitter, 980 * jitter, "square", t, 0.025, 0.045);
+          this._noise(3600 * jitter, 4, "bandpass", t, 0.02, 0.08);
+          break;
+        case "saw":
+          this._noise(1900 * jitter, 1.5, "bandpass", t, 0.085, 0.12);
+          this._tone(180 * jitter, 150 * jitter, "sawtooth", t, 0.06, 0.035);
+          break;
+        case "bubble":
+          this._tone(340 * jitter, 720 * jitter, "sine", t, 0.06, 0.085);
+          break;
+        case "level_lock":
+          this._tone(784, 784, "triangle", t, 0.12, 0.11);
+          this._tone(1046.5, 1046.5, "sine", t + 0.07, 0.22, 0.10);
+          break;
         case "sub_complete":
           if (!this._canPlay("chime", 120)) return;
           [523.25, 659.25, 783.99].forEach((f, i) => {

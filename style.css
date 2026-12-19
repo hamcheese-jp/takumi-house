@@ -448,6 +448,92 @@ button:active {
 .timing-actions { display: flex; gap: 8px; align-items: center; }
 .timing-btn { flex: 1; font-size: 14px; padding: 11px 16px; }
 
+/* ========== Tactile Craft Workbench Panel (6 real mini-games!) ========== */
+.craft-panel {
+  position: fixed;
+  bottom: calc(148px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(370px, calc(100vw - 20px));
+  background: rgba(24, 28, 36, 0.96);
+  color: #fff;
+  border: 2px solid rgba(255, 209, 102, 0.65);
+  border-radius: 16px;
+  padding: 12px 14px 13px;
+  box-shadow: 0 20px 48px rgba(0,0,0,0.44);
+  z-index: 52;
+  touch-action: none;
+}
+.craft-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+.craft-title { font-size: 13.5px; font-weight: 900; color: #ffd166; }
+.craft-part { font-size: 11px; color: rgba(255,255,255,0.72); }
+.craft-cancel-btn {
+  width: 28px; height: 28px; border-radius: 8px;
+  background: rgba(255,255,255,0.12); color: #fff; font-weight: 900;
+}
+.craft-hint { font-size: 11.5px; color: rgba(255,255,255,0.88); margin-bottom: 9px; line-height: 1.4; }
+.craft-canvas {
+  width: 100%; height: 96px; border-radius: 10px;
+  border: 1px solid rgba(255,255,255,0.22);
+  background: #3b4046; touch-action: none; display: block;
+}
+.craft-footer { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.craft-meter-wrap { flex: 1; height: 10px; border-radius: 999px; background: rgba(255,255,255,0.14); overflow: hidden; }
+.craft-meter-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #ffd166, #4ade80); border-radius: 999px; transition: width 0.08s linear; }
+.craft-pct { font-size: 12px; font-weight: 900; min-width: 36px; text-align: right; color: #ffd166; font-variant-numeric: tabular-nums; }
+.craft-big-val { font-size: 22px; font-weight: 900; color: #ffd166; font-variant-numeric: tabular-nums; }
+.craft-sub { font-size: 10.5px; color: rgba(255,255,255,0.68); margin-bottom: 6px; }
+.craft-action-btn { width: 100%; font-size: 13.5px; padding: 10px 14px; touch-action: manipulation; }
+
+/* Screw Rotary Dial */
+.screw-wrap { display: flex; align-items: center; gap: 14px; }
+.screw-dial { position: relative; width: 118px; height: 118px; flex-shrink: 0; touch-action: none; display: flex; align-items: center; justify-content: center; cursor: grab; }
+.screw-bolt { position: absolute; font-size: 46px; color: #dbe5f0; text-shadow: 0 2px 8px rgba(0,0,0,0.45); pointer-events: none; }
+.screw-side { flex: 1; display: flex; flex-direction: column; align-items: center; }
+
+/* Spirit-Level Vial */
+.level-vial {
+  position: relative; height: 38px; border-radius: 999px;
+  background: linear-gradient(180deg, #86efac 0%, #22c55e 52%, #15803d 100%);
+  border: 2.5px solid #cbd5e1; margin-bottom: 8px; overflow: hidden;
+  box-shadow: inset 0 4px 10px rgba(0,0,0,0.28);
+}
+.level-line { position: absolute; top: 0; bottom: 0; width: 3px; background: rgba(15,23,42,0.85); }
+.level-line-l { left: 42%; }
+.level-line-r { left: 58%; }
+.level-bubble {
+  position: absolute; top: 5px; bottom: 5px; width: 38px; margin-left: -19px; left: 50%;
+  border-radius: 999px;
+  background: radial-gradient(circle at 38% 35%, #ffffff 0%, #e0f2fe 70%, rgba(255,255,255,0.45) 100%);
+  border: 1.5px solid rgba(255,255,255,0.9);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.25);
+}
+.level-bubble.ok { box-shadow: 0 0 14px #fff, 0 0 22px #fef08a; }
+.level-readout { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+.level-slider { width: 100%; height: 30px; accent-color: #ffd166; }
+
+/* VVF Wire Match */
+.wire-grid { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+.wire-col { display: grid; gap: 7px; }
+.wire-mid { font-size: 18px; color: rgba(255,255,255,0.55); font-weight: 900; }
+.wire-btn {
+  padding: 9px 8px; border-radius: 9px; font-size: 11.5px; font-weight: 800;
+  border: 2px solid transparent; text-align: center;
+}
+.wire-black { background: #26292e; color: #f1f5f9; border-color: #525866; }
+.wire-white { background: #eef2f6; color: #1e293b; border-color: #cbd5e1; }
+.wire-green { background: #1e6b44; color: #ecfdf5; border-color: #34d399; }
+.wire-dst-btn { background: rgba(255,255,255,0.14); color: #fff; border-color: rgba(255,255,255,0.28); }
+.wire-btn.selected { border-color: #ffd166; box-shadow: 0 0 10px rgba(255,209,102,0.7); }
+.wire-btn.connected { background: #15803d; color: #fff; border-color: #4ade80; opacity: 0.72; }
+.wire-btn.shake { animation: wShake 0.25s ease; background: #b91c1c; }
+@keyframes wShake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+
+/* Rammer Compactor */
+.compact-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.compact-wrap .craft-meter-wrap { flex: none; width: 100%; height: 12px; }
+.compact-btn.pressing { transform: scale(0.96); box-shadow: 0 0 18px rgba(255,209,102,0.85); }
+
 /* Foreman Notebook Modal */
 .guide-body { display: grid; gap: 11px; }
 .guide-block { background: rgba(255,255,255,0.75); border: 1px solid var(--border); border-radius: 11px; padding: 10px 13px; }

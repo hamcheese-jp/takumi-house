@@ -15,6 +15,13 @@
       this.partProgress = new Map(); // unitKey -> hit / dig count
       this.holdState = null; // { part, start, dur }
       this.timingState = null; // { part, phase, speed, dir }
+      this.craftPart = null;
+      this.craft = new CraftWorkbench(document.getElementById("craft-panel"), {
+        play: (s) => soundFX.play(s),
+        vibrate: (ms) => { if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate(ms); } catch {} },
+        onComplete: (bonusPts, label) => this._onCraftDone(bonusPts, label),
+        onCancel: () => { this.craftPart = null; },
+      });
       this.lastSweepAt = 0;
 
       // Story events, weather & craftsmanship stats
@@ -227,6 +234,8 @@
       this.partProgress.clear();
       this.holdState = null;
       this.timingState = null;
+      this.craftPart = null;
+      this.craft.close(false);
       this.seenEvents.clear();
       this.badges = [];
       this.masterPts = 0;
@@ -367,6 +376,8 @@
       this.eventOpen = true;
       this.holdState = null;
       this.timingState = null;
+      this.craftPart = null;
+      this.craft.close(false);
       this.hoveredPart = null;
       this.ui.showTooltip(null);
       this.ui.showTimingPanel(false);
@@ -411,8 +422,20 @@
       const g = GUIDE_DATA.getSubGuide(part.stageIndex, part.subIdx);
       const uKey = part.groupId || part.id;
 
-      // Never allow careless finger-drag wiping on precision hit / hold / timing tasks!
-      if (isDrag && (g.mode === "hit" || g.mode === "hold" || g.mode === "timing")) return;
+      // Never allow careless finger-drag wiping on precision / workbench tasks!
+      const workbenchModes = ["screw", "trowel", "cut", "level", "wire", "compact"];
+      if (isDrag && (g.mode === "hit" || g.mode === "hold" || g.mode === "timing" || workbenchModes.includes(g.mode))) return;
+
+      if (workbenchModes.includes(g.mode)) {
+        if (!this.craft.isOpen()) {
+          soundFX.play("pop");
+          this.craftPart = part;
+          this.hoveredPart = null;
+          this.ui.showTooltip(null);
+          this.craft.open(g.mode, g.badge, part.label, { foam: !!g.foam, slope: !!g.slope });
+        }
+        return;
+      }
 
       if (g.mode === "timing") {
         if (!this.timingState) {
@@ -495,6 +518,38 @@
         soundFX.play("strip");
         if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate(25); } catch {}
         if (sp) this.ui.spawnFloat("もう一回!", sp.x, sp.y - 16, "#ff9977");
+      }
+    }
+
+    _onCraftDone(bonusPts, label) {
+      const part = this.craftPart;
+      this.craftPart = null;
+      if (!part || this.built.has(part.id)) return;
+      const g = GUIDE_DATA.getSubGuide(part.stageIndex, part.subIdx);
+      const batchSize = g.batch || 1;
+      this.masterPts += bonusPts || 5;
+      this.quality = M3.clamp(this.quality + 0.35, 0, 100);
+      this.satisfaction += 1;
+      const sp = this.engine.worldToScreen(part.pos);
+      if (sp) this.ui.spawnFloat(label, sp.x, sp.y - 20, "#ffd166");
+
+      // Place clicked part + nearest unbuilt parts up to batchSize for brisk, joyful pacing!
+      const sub = this.bp.stages[part.stageIndex].substeps[part.subIdx];
+      const rem = sub.partIds
+        .map((id) => this.bp.partMap[id])
+        .filter((p) => !this.built.has(p.id) && p.id !== part.id)
+        .sort((a, b) => M3.dist(a.pos, part.pos) - M3.dist(b.pos, part.pos));
+
+      this.placePart(part);
+      let extra = batchSize - 1;
+      const seenGroups = new Set([part.groupId || part.id]);
+      for (const np of rem) {
+        if (extra <= 0 || this.stageIdx !== part.stageIndex || this.subIdx !== part.subIdx) break;
+        const gk = np.groupId || np.id;
+        if (seenGroups.has(gk) || this.built.has(np.id)) continue;
+        seenGroups.add(gk);
+        extra--;
+        this.placePart(np, true);
       }
     }
 
@@ -650,6 +705,8 @@
     _advanceSubstep() {
       this.hoveredPart = null;
       this.ui.showTooltip(null);
+      this.craftPart = null;
+      this.craft.close(false);
       const doneStageIdx = this.stageIdx;
       const doneSubIdx = this.subIdx;
       const stage = this.bp.stages[this.stageIdx];
@@ -757,11 +814,11 @@
         }
 
         if (this.activeTool === "build" && !this.allDone && !this.eventOpen) {
-          const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.16 : 0);
+          const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.24 : 0);
           if (hit) {
             const g = GUIDE_DATA.getSubGuide(hit.stageIndex, hit.subIdx);
-            if (g.mode === "hit" || g.mode === "timing" || g.mode === "hold") {
-              // Tap/hold builds deliberately; dragging rotates camera instead of blind-sweeping!
+            if (["hit", "timing", "hold", "screw", "trowel", "cut", "level", "wire", "compact"].includes(g.mode)) {
+              // Tap/hold/workbench builds deliberately; dragging rotates camera instead of blind-sweeping!
               this.ptr.mode = "tap_or_orbit";
               this.ptr.pendingBuildPart = hit;
               if (g.mode === "hold") this._interactBuildPart(hit, false);
@@ -838,7 +895,7 @@
             return;
           }
           if (this.ptr.mode === "build") {
-            const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.16 : 0);
+            const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.24 : 0);
             if (hit) this._interactBuildPart(hit, true);
             this.hoveredPart = hit;
             return;
