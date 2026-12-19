@@ -9,6 +9,7 @@
     floors: 2,
     roofType: "gable",
     carport: "none",
+    garden: "lawn",
     floorHeat: "none",
     vent: "type3",
     seismic: "grade3",
@@ -304,11 +305,13 @@
     }
 
     // -----------------------------------------------------------------
-    // 3. L-SHAPE WING (NE Annex: x in [1M, 4M], z in [-5M, -3M])
+    // 3. L-SHAPE / REVERSE L-SHAPE WING (NE or NW Annex)
     // -----------------------------------------------------------------
     let annexBox = null;
-    if (plan.shape === "l_shape") {
-      const ax0 = 1.0 * M, ax1 = 4.0 * M; // 2.73m wide
+    if (plan.shape === "l_shape" || plan.shape === "l_west") {
+      const mirror = plan.shape === "l_west";
+      const ax0 = mirror ? -4.0 * M : 1.0 * M;
+      const ax1 = mirror ? -1.0 * M : 4.0 * M; // 2.73m wide
       const az0 = -5.0 * M, az1 = -3.0 * M; // 1.82m deep
       const acx = (ax0 + ax1) * 0.5, acz = (az0 + az1) * 0.5;
       const aw = ax1 - ax0, ad = az1 - az0;
@@ -470,8 +473,34 @@
       }
     }
 
+    // -----------------------------------------------------------------
+    // 4.5. GARDEN & OUTDOOR STYLE: lawn | deck | zen | terrace
+    // -----------------------------------------------------------------
+    const gd = plan.garden || "lawn";
+    if (gd === "deck") {
+      pushPart(13, 1, { pos: [0.8 * M, 0.24, HD + 1.15], size: [4.6 * M, 0.14, 1.85], tex: "deck_wood", uvTile: 1.0, layer: "ext", label: "拡張ウッドデッキ", groupId: "ext_garden" });
+      for (const lx of [-1.45 * M, 3.05 * M]) {
+        pushPart(13, 1, { pos: [lx, 0.68, HD + 2.02], size: [0.08, 0.90, 0.08], tex: "wood_dark", layer: "ext", label: "デッキ目隠し柱", groupId: "ext_garden" });
+      }
+      for (const ry of [0.58, 0.80, 1.02]) {
+        pushPart(13, 1, { pos: [0.8 * M, ry, HD + 2.05], size: [4.6 * M, 0.12, 0.04], tex: "wood_cedar", layer: "ext", label: "デッキ目隠し格子", groupId: "ext_garden" });
+      }
+    } else if (gd === "zen") {
+      pushPart(13, 1, { pos: [-0.8 * M, 0.04, HD + 1.35], size: [5.4 * M, 0.06, 2.0], color: "#ddd9d0", layer: "ext", label: "白川砂・枯山水庭", groupId: "ext_garden" });
+      for (let i = 0; i < 4; i++) {
+        pushPart(13, 1, { shape: "cylinder", pos: [-2.4 * M + i * 1.1 * M, 0.08, HD + 1.35 + (i % 2 ? 0.22 : -0.18)], size: [0.56, 0.07, 0.44], color: "#6e7275", layer: "ext", label: "飛び石（御影石）", groupId: "ext_garden" });
+      }
+      pushPart(13, 1, { shape: "sphere", pos: [-2.8 * M, 0.28, HD + 1.05], size: [0.68, 0.46, 0.54], color: "#5e6469", layer: "ext", label: "和モダン景石", groupId: "ext_garden" });
+    } else if (gd === "terrace") {
+      pushPart(13, 1, { pos: [1.0 * M, 0.14, HD + 1.25], size: [4.2 * M, 0.18, 2.1], tex: "tile_porch", uvTile: 0.85, color: "#cfc9be", layer: "ext", label: "タイルテラス床", groupId: "ext_garden" });
+      pushPart(13, 1, { pos: [1.0 * M, 0.45, HD + 1.85], size: [1.45, 0.12, 0.45], tex: "wood_cedar", layer: "ext", label: "テラス木調ベンチ", groupId: "ext_garden" });
+      for (const bx of [0.35 * M, 1.65 * M]) {
+        pushPart(13, 1, { pos: [bx, 0.30, HD + 1.85], size: [0.10, 0.22, 0.38], color: "#2c3138", layer: "ext", label: "ベンチ脚", groupId: "ext_garden" });
+      }
+    }
+
     // Recompute exact floor area (m²), footprint area, building coverage & FAR against 120m² lot!
-    const baseModules = 8 * 6 + (plan.shape === "l_shape" ? 3 * 2 : 0);
+    const baseModules = 8 * 6 + ((plan.shape === "l_shape" || plan.shape === "l_west") ? 3 * 2 : 0);
     const footprintM2 = Math.round(baseModules * M * M * 10) / 10;
     const lotM2 = 120.0;
     bp.plan = plan;
@@ -487,5 +516,67 @@
     return bp;
   }
 
+  // Full reversible SNS Plan Code covering 564,350,976 real house combinations!
+  const CODE_FIELDS = [
+    { src: "plan", key: "shape", vals: ["rect", "l_shape", "l_west"] },
+    { src: "plan", key: "floors", vals: [1, 2, 3] },
+    { src: "plan", key: "roofType", vals: ["gable", "shed", "flat"] },
+    { src: "plan", key: "carport", vals: ["none", "single", "wide"] },
+    { src: "plan", key: "garden", vals: ["lawn", "deck", "zen", "terrace"] },
+    { src: "plan", key: "floorHeat", vals: ["none", "electric", "hotwater"] },
+    { src: "plan", key: "vent", vals: ["type3", "type1"] },
+    { src: "plan", key: "seismic", vals: ["grade3", "damper"] },
+    { src: "style", key: "siding", vals: ["siding_shikkui", "siding_yakisugi", "siding_wood", "siding_greige", "siding_galva_navy", "siding_brick", "siding_sand"] },
+    { src: "style", key: "roof", vals: ["roof_kawara", "roof_galva", "roof_solar", "roof_terracotta", "roof_slate", "roof_moss"] },
+    { src: "style", key: "sash", vals: ["sash_dark", "sash_wood", "sash_white", "sash_gray"] },
+    { src: "style", key: "insul", vals: ["insul_gw", "insul_urethane", "insul_neoma"] },
+    { src: "style", key: "wall", vals: ["wall_white", "wall_greige", "wall_sage", "wall_wabi"] },
+    { src: "style", key: "floor", vals: ["floor_oak", "floor_walnut", "floor_maple", "floor_hinoki", "floor_herringbone", "floor_mortar"] },
+    { src: "style", key: "decor", vals: ["decor_nordic", "decor_japandi", "decor_modern", "decor_terra"] },
+    { src: "style", key: "tree", vals: ["tree_maple", "tree_green", "tree_sakura"] },
+  ];
+  const TOTAL_PLAN_COMBOS = CODE_FIELDS.reduce((acc, f) => acc * f.vals.length, 1);
+
+  function encodePlanCode(plan, styles) {
+    let n = 0;
+    for (const f of CODE_FIELDS) {
+      const obj = f.src === "plan" ? (plan || {}) : (styles || {});
+      const idx = Math.max(0, f.vals.indexOf(obj[f.key]));
+      n = n * f.vals.length + idx;
+    }
+    return "TKM-" + n.toString(36).toUpperCase().padStart(6, "0");
+  }
+
+  function decodePlanCode(raw) {
+    if (!raw || typeof raw !== "string") return null;
+    const cleaned = raw.trim().toUpperCase().replace(/^#?TKM-?/, "");
+    if (!/^[0-9A-Z]{1,8}$/.test(cleaned)) return null;
+    let n = parseInt(cleaned, 36);
+    if (!Number.isFinite(n) || n < 0 || n >= TOTAL_PLAN_COMBOS) return null;
+    const plan = { ...DEFAULT_PLAN };
+    const styles = {};
+    for (let i = CODE_FIELDS.length - 1; i >= 0; i--) {
+      const f = CODE_FIELDS[i];
+      const base = f.vals.length;
+      const idx = n % base;
+      n = Math.floor(n / base);
+      if (f.src === "plan") plan[f.key] = f.vals[idx];
+      else styles[f.key] = f.vals[idx];
+    }
+    return { plan, styles };
+  }
+
+  function randomPlanAndStyles() {
+    const plan = { ...DEFAULT_PLAN };
+    const styles = {};
+    for (const f of CODE_FIELDS) {
+      const pick = f.vals[Math.floor(Math.random() * f.vals.length)];
+      if (f.src === "plan") plan[f.key] = pick;
+      else styles[f.key] = pick;
+    }
+    return { plan, styles };
+  }
+
   window.applyPlanExtras = applyPlanExtras;
+  window.PLAN_META = { CODE_FIELDS, TOTAL_PLAN_COMBOS, encodePlanCode, decodePlanCode, randomPlanAndStyles };
 })();

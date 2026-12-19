@@ -243,103 +243,161 @@
     </div>
   </div>
 
-  <!-- Pre-Construction Architect Consultation Studio (docked compactly so LIVE 3D preview shines!) -->
+  <!-- Pre-Construction Architect Consultation Studio (Full-screen 2-pane drafting desk: no 3D spoiler!) -->
   <div id="plan-studio" class="plan-studio hidden">
-    <div class="plan-card hud-panel">
-      <div class="plan-head">
-        <div>
-          <div class="modal-kicker">建築家との打ち合わせ・設計プラン</div>
-          <h3 id="plan-step-title" class="plan-title">1. 暮らし方のイメージ</h3>
+    <div class="plan-desk">
+      <!-- Top / Left Pane: Live Sketch & CAD Blueprint Viewer (zero overlap with text!) -->
+      <section class="plan-board">
+        <div class="plan-board-head">
+          <div class="plan-board-tabs" role="tablist" aria-label="設計図面の切替">
+            <button class="ptab active" data-ptab="sketch" type="button">🎨 イメージ絵</button>
+            <button class="ptab" data-ptab="floor" type="button">📐 平面図</button>
+            <button class="ptab" data-ptab="elev" type="button">📏 立面・断面</button>
+            <button class="ptab" data-ptab="spec" type="button">📋 仕様表</button>
+          </div>
+          <div id="plan-floor-switch" class="plan-floor-switch hidden">
+            <button class="pfbtn active" data-pfl="1" type="button">1F</button>
+            <button class="pfbtn" data-pfl="2" type="button">2F</button>
+            <button class="pfbtn" data-pfl="3" type="button">3F</button>
+          </div>
         </div>
-        <div class="plan-step-dots">
-          <span class="pdot active" data-ps="0">1</span>
-          <span class="pdot" data-ps="1">2</span>
-          <span class="pdot" data-ps="2">3</span>
+        <div class="plan-canvas-wrap">
+          <canvas id="plan-draw-canvas" class="plan-draw-canvas"></canvas>
+          <div id="plan-spec-sheet" class="plan-spec-sheet hidden"></div>
         </div>
-      </div>
+      </section>
 
-      <!-- Live specs pill bar -->
-      <div id="plan-metrics" class="plan-metrics"></div>
+      <!-- Bottom / Right Pane: Architect Consultation Controls -->
+      <section class="plan-sheet">
+        <div class="plan-head">
+          <div>
+            <div class="modal-kicker">建築家との打ち合わせ・基本設計</div>
+            <h3 id="plan-step-title" class="plan-title">1. 暮らし方のイメージ</h3>
+          </div>
+          <div class="plan-step-dots">
+            <span class="pdot active" data-ps="0">1</span>
+            <span class="pdot" data-ps="1">2</span>
+            <span class="pdot" data-ps="2">3</span>
+          </div>
+        </div>
 
-      <!-- Step 1: Lifestyle presets -->
-      <div id="plan-step-0" class="plan-body">
-        <p class="plan-note">一級建築士・葵『まずは理想の暮らしに近いイメージを選びましょう。背後の3D模型がリアルタイムに変わります！』</p>
-        <div class="plan-presets">
-          <button class="preset-btn" data-preset="hiraya" type="button">🌿 ゆったり平屋<small>切妻・1階・1台カーポート</small></button>
-          <button class="preset-btn" data-preset="classic" type="button">🏡 王道2階建て<small>切妻・2階・長方形</small></button>
-          <button class="preset-btn" data-preset="sky" type="button">🌇 都市型3F＋屋上<small>陸屋根テラス・3階・2台SC</small></button>
-          <button class="preset-btn" data-preset="lshape" type="button">📐 L字型モダン<small>片流れ・2階・中庭風袖棟</small></button>
+        <!-- Live specs pill bar + randomizer -->
+        <div class="plan-meta-row">
+          <div id="plan-metrics" class="plan-metrics"></div>
+          <button id="btn-plan-random" class="btn-chip btn-chip-warm plan-rand-btn" type="button" title="5.6億通りからランダム生成！">🎲 おまかせ</button>
         </div>
-      </div>
 
-      <!-- Step 2: Custom Shape / Floors / Roof / Carport -->
-      <div id="plan-step-1" class="plan-body hidden">
-        <div class="plan-row">
-          <span class="plan-lbl">建物の形</span>
-          <div class="plan-opts" data-plan-key="shape">
-            <button class="plan-opt" data-val="rect" type="button">長方形</button>
-            <button class="plan-opt" data-val="l_shape" type="button">L字型（袖棟付）</button>
+        <div class="plan-sheet-scroll">
+          <!-- Step 1: Lifestyle presets -->
+          <div id="plan-step-0" class="plan-body">
+            <p class="plan-note">一級建築士・葵『組み合わせは<b>5.6億通り以上！</b>予想イラストと図面を見ながら、世界に一つだけの家を計画しましょう。完成3D姿は着工後のお楽しみです！』</p>
+            <div class="plan-presets">
+              <button class="preset-btn" data-preset="hiraya" type="button">🌿 ゆったり平屋<small>切妻・1階・和モダン坪庭</small></button>
+              <button class="preset-btn" data-preset="classic" type="button">🏡 王道2階建て<small>切妻・2階・白漆喰＆和瓦</small></button>
+              <button class="preset-btn" data-preset="sky" type="button">🌇 都市型3F＋屋上<small>屋上テラス・3階・2台SC</small></button>
+              <button class="preset-btn" data-preset="lshape" type="button">📐 L字型モダン<small>片流れ・2階・ガルバ紺</small></button>
+            </div>
           </div>
-        </div>
-        <div class="plan-row">
-          <span class="plan-lbl">階数</span>
-          <div class="plan-opts" data-plan-key="floors">
-            <button class="plan-opt" data-val="1" type="button">平屋 (1F)</button>
-            <button class="plan-opt" data-val="2" type="button">2階建て</button>
-            <button class="plan-opt" data-val="3" type="button">3階建て</button>
-          </div>
-        </div>
-        <div class="plan-row">
-          <span class="plan-lbl">屋根の形</span>
-          <div class="plan-opts" data-plan-key="roofType">
-            <button class="plan-opt" data-val="gable" type="button">切妻屋根</button>
-            <button class="plan-opt" data-val="shed" type="button">片流れ</button>
-            <button class="plan-opt" data-val="flat" type="button">屋上テラス</button>
-          </div>
-        </div>
-        <div class="plan-row">
-          <span class="plan-lbl">カーポート</span>
-          <div class="plan-opts" data-plan-key="carport">
-            <button class="plan-opt" data-val="none" type="button">なし</button>
-            <button class="plan-opt" data-val="single" type="button">1台片持ち</button>
-            <button class="plan-opt" data-val="wide" type="button">2台木調SC</button>
-          </div>
-        </div>
-        <div class="plan-row">
-          <span class="plan-lbl">床暖房</span>
-          <div class="plan-opts" data-plan-key="floorHeat">
-            <button class="plan-opt" data-val="none" type="button">なし</button>
-            <button class="plan-opt" data-val="electric" type="button">電気式PTC</button>
-            <button class="plan-opt" data-val="hotwater" type="button">温水式LDK</button>
-          </div>
-        </div>
-        <div class="plan-row">
-          <span class="plan-lbl">24h換気</span>
-          <div class="plan-opts" data-plan-key="vent">
-            <button class="plan-opt" data-val="type3" type="button">第3種換気</button>
-            <button class="plan-opt" data-val="type1" type="button">第1種全熱交換</button>
-          </div>
-        </div>
-        <div class="plan-row">
-          <span class="plan-lbl">制震構造</span>
-          <div class="plan-opts" data-plan-key="seismic">
-            <button class="plan-opt" data-val="grade3" type="button">耐震等級3</button>
-            <button class="plan-opt" data-val="damper" type="button">＋制震ダンパー</button>
-          </div>
-        </div>
-      </div>
 
-      <!-- Step 3: Confirmation & 建築確認済 Stamp -->
-      <div id="plan-step-2" class="plan-body hidden">
-        <p class="plan-note">葵『このプランで構造・見積もりがまとまりました！確認申請にハンコを押していよいよ着工です！』</p>
-        <div id="plan-summary" class="plan-summary"></div>
-        <button id="btn-plan-approve" class="btn-primary btn-lg plan-approve-btn" type="button">💮 「建築確認済」を押して着工！</button>
-      </div>
+          <!-- Step 2: Sub-tabbed Custom Shape / Materials / Equipment -->
+          <div id="plan-step-1" class="plan-body hidden">
+            <div class="plan-subtabs">
+              <button class="pstab active" data-pstab="form" type="button">📐 形・庭</button>
+              <button class="pstab" data-pstab="style" type="button">🎨 外観・内装</button>
+              <button class="pstab" data-pstab="mep" type="button">⚙ 設備・性能</button>
+            </div>
 
-      <div class="plan-nav">
-        <button id="btn-plan-prev" class="btn-chip" type="button">← 戻る</button>
-        <button id="btn-plan-next" class="btn-primary" type="button">次へ →</button>
-      </div>
+            <div id="pstab-form" class="plan-subbody">
+              <div class="plan-row">
+                <span class="plan-lbl">建物の形</span>
+                <div class="plan-opts" data-plan-key="shape">
+                  <button class="plan-opt" data-val="rect" type="button">長方形</button>
+                  <button class="plan-opt" data-val="l_shape" type="button">L字(東)</button>
+                  <button class="plan-opt" data-val="l_west" type="button">逆L字(西)</button>
+                </div>
+              </div>
+              <div class="plan-row">
+                <span class="plan-lbl">階数</span>
+                <div class="plan-opts" data-plan-key="floors">
+                  <button class="plan-opt" data-val="1" type="button">平屋</button>
+                  <button class="plan-opt" data-val="2" type="button">2階建て</button>
+                  <button class="plan-opt" data-val="3" type="button">3階建て</button>
+                </div>
+              </div>
+              <div class="plan-row">
+                <span class="plan-lbl">屋根の形</span>
+                <div class="plan-opts" data-plan-key="roofType">
+                  <button class="plan-opt" data-val="gable" type="button">切妻</button>
+                  <button class="plan-opt" data-val="shed" type="button">片流れ</button>
+                  <button class="plan-opt" data-val="flat" type="button">屋上テラス</button>
+                </div>
+              </div>
+              <div class="plan-row">
+                <span class="plan-lbl">カーポート</span>
+                <div class="plan-opts" data-plan-key="carport">
+                  <button class="plan-opt" data-val="none" type="button">なし</button>
+                  <button class="plan-opt" data-val="single" type="button">1台片持ち</button>
+                  <button class="plan-opt" data-val="wide" type="button">2台木調SC</button>
+                </div>
+              </div>
+              <div class="plan-row">
+                <span class="plan-lbl">庭・外構</span>
+                <div class="plan-opts" data-plan-key="garden">
+                  <button class="plan-opt" data-val="lawn" type="button">芝生</button>
+                  <button class="plan-opt" data-val="deck" type="button">デッキ</button>
+                  <button class="plan-opt" data-val="zen" type="button">枯山水</button>
+                  <button class="plan-opt" data-val="terrace" type="button">タイル</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="pstab-style" class="plan-subbody hidden">
+              <div id="plan-style-controls" class="plan-style-controls"></div>
+            </div>
+
+            <div id="pstab-mep" class="plan-subbody hidden">
+              <div class="plan-row">
+                <span class="plan-lbl">床暖房</span>
+                <div class="plan-opts" data-plan-key="floorHeat">
+                  <button class="plan-opt" data-val="none" type="button">なし</button>
+                  <button class="plan-opt" data-val="electric" type="button">電気PTC</button>
+                  <button class="plan-opt" data-val="hotwater" type="button">温水LDK</button>
+                </div>
+              </div>
+              <div class="plan-row">
+                <span class="plan-lbl">24h換気</span>
+                <div class="plan-opts" data-plan-key="vent">
+                  <button class="plan-opt" data-val="type3" type="button">第3種</button>
+                  <button class="plan-opt" data-val="type1" type="button">第1種全熱</button>
+                </div>
+              </div>
+              <div class="plan-row">
+                <span class="plan-lbl">制震構造</span>
+                <div class="plan-opts" data-plan-key="seismic">
+                  <button class="plan-opt" data-val="grade3" type="button">耐震3</button>
+                  <button class="plan-opt" data-val="damper" type="button">＋制震</button>
+                </div>
+              </div>
+              <div id="plan-insul-controls" class="plan-style-controls"></div>
+            </div>
+          </div>
+
+          <!-- Step 3: Confirmation, SNS Code Share & 建築確認済 Stamp -->
+          <div id="plan-step-2" class="plan-body hidden">
+            <p class="plan-note">葵『世界に一つの設計コードが発行されました！SNSに共有したり、下のボタンでいよいよ着工です！』</p>
+            <div id="plan-summary" class="plan-summary"></div>
+            <div class="plan-share-row">
+              <button id="btn-plan-copy" class="btn-chip btn-chip-warm plan-copy-btn" type="button">📋 設計メモ・SNS用リンクをコピー</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="plan-nav">
+          <button id="btn-plan-prev" class="btn-chip" type="button">← 戻る</button>
+          <button id="btn-plan-next" class="btn-primary" type="button">次へ →</button>
+          <button id="btn-plan-approve" class="btn-primary plan-approve-btn hidden" type="button">💮 確認済で着工！</button>
+        </div>
+      </section>
     </div>
   </div>
 
@@ -502,6 +560,7 @@
   <script src="js/engine.js"></script>
   <script src="js/blueprints.js"></script>
   <script src="js/plan_extras.js"></script>
+  <script src="js/blueprint_draw.js"></script>
   <script src="js/events.js"></script>
   <script src="js/craft.js"></script>
   <script src="js/ui.js"></script>

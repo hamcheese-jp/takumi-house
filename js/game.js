@@ -8,7 +8,7 @@
     constructor() {
       this.canvas = document.getElementById("gl-canvas");
       this.engine = new Engine3D(this.canvas);
-      this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", floorHeat: "none", vent: "type3", seismic: "grade3" };
+      this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn", floorHeat: "none", vent: "type3", seismic: "grade3" };
       this.bp = buildBlueprints(this.plan);
       this.inPlanning = false;
       this.craneYaw = 0; // live 3D mobile crane boom swing
@@ -80,7 +80,7 @@
       this.ui = new GameUI(this.bp, {
         onStartNew: () => this.openPlanning(),
         onOpenPlanning: () => this.openPlanning(),
-        onPlanChange: (patch) => this.applyPlanPreview(patch),
+        onPlanChange: (patch, stylePatch) => this.applyPlanPreview(patch, stylePatch),
         onPlanApprove: () => this.approvePlanAndStart(),
         onContinue: () => this.continueGame(),
         onFocusNext: () => this.focusRemaining(),
@@ -156,7 +156,17 @@
       });
 
       this.hasSave = this._checkSave();
-      this.ui.showTitle(this.hasSave);
+      const sharedCode = new URLSearchParams(location.search).get("p");
+      const decoded = sharedCode && window.PLAN_META ? window.PLAN_META.decodePlanCode(sharedCode) : null;
+      if (decoded) {
+        this.plan = { ...this.plan, ...decoded.plan };
+        this.styles = { ...this._defaultStyles(), ...decoded.styles };
+        this.bp = buildBlueprints(this.plan);
+        this.ui.bp = this.bp;
+        this.openPlanning();
+      } else {
+        this.ui.showTitle(this.hasSave);
+      }
 
       // Framing for live title diorama
       this.engine.cam.tYaw = 0.65; this.engine.cam.yaw = 0.65;
@@ -215,7 +225,7 @@
         if (!raw) return false;
         const data = JSON.parse(raw);
         if (data.plan) {
-          this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", ...data.plan };
+          this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn", floorHeat: "none", vent: "type3", seismic: "grade3", ...data.plan };
           this.bp = buildBlueprints(this.plan);
           this.ui.bp = this.bp;
         }
@@ -325,20 +335,27 @@
       c.tTarget = [0, f === 3 ? 3.8 : (f === 1 ? 1.4 : 2.5), this.plan.shape === "l_shape" ? -0.4 : 0.2];
     }
 
-    applyPlanPreview(patch) {
+    applyPlanPreview(patch, stylePatch) {
       soundFX.unlock(); soundFX.play("pop");
-      this.plan = { ...this.plan, ...patch };
-      this.bp = buildBlueprints(this.plan);
-      this.ui.bp = this.bp;
+      if (patch) {
+        this.plan = { ...this.plan, ...patch };
+        this.bp = buildBlueprints(this.plan);
+        this.ui.bp = this.bp;
+      }
+      if (stylePatch) {
+        this.styles = { ...this.styles, ...stylePatch };
+      }
       this._framePlanCamera();
     }
 
     approvePlanAndStart() {
       soundFX.unlock(); soundFX.play("stage_complete");
+      const chosenStyles = { ...this.styles };
       this.inPlanning = false;
       this.bp = buildBlueprints(this.plan);
       this.ui.bp = this.bp;
       this.resetState();
+      this.styles = chosenStyles;
       this.inTitle = false;
       this.ui.hideTitle();
       this.resetCamera(true);
@@ -678,12 +695,13 @@
         totalDone += done; totalPlan += plan;
         return { name: tb.name, done, plan };
       });
-      // Extra costs for custom equipment specs (floor heating / Type-1 vent / seismic damper / carport)
+      // Extra costs for custom equipment specs (floor heating / Type-1 vent / seismic damper / carport / garden)
       const optPlanCost =
         (this.plan.floorHeat === "hotwater" ? 850000 : (this.plan.floorHeat === "electric" ? 550000 : 0)) +
         (this.plan.vent === "type1" ? 950000 : 0) +
         (this.plan.seismic === "damper" ? 680000 : 0) +
-        (this.plan.carport === "wide" ? 780000 : (this.plan.carport === "single" ? 360000 : 0));
+        (this.plan.carport === "wide" ? 780000 : (this.plan.carport === "single" ? 360000 : 0)) +
+        (this.plan.garden === "deck" ? 450000 : (this.plan.garden === "zen" ? 380000 : (this.plan.garden === "terrace" ? 420000 : 0)));
       if (optPlanCost > 0) {
         trades.push({ name: "7. 特注仕様（床暖/換気/制震/CP）", done: optPlanCost, plan: optPlanCost });
         totalDone += optPlanCost; totalPlan += optPlanCost;
@@ -1347,7 +1365,7 @@
     _emitSolarPanels(eng) {
       const roofStyle = this.bp.getStyleItem(this.styles, "roof");
       if (!roofStyle.hasSolar || ["foundation","frame","f1","f2","f3","no_roof"].includes(this.viewMode)) return;
-      const roofBuilt = this.inPlanning || this.bp.stages[10].substeps[0].partIds.some((id) => this.built.has(id));
+      const roofBuilt = !this.inPlanning && this.bp.stages[10].substeps[0].partIds.some((id) => this.built.has(id));
       if (!roofBuilt) return;
       const rt = this.plan.roofType || "gable";
       const rBase = this.bp.roofBaseY || 6.06;
@@ -1562,10 +1580,8 @@
       const pulse = 0.5 + 0.5 * Math.sin(eng.elapsed * 4.2);
 
       for (const part of this.bp.parts) {
-        // In live Pre-Construction Planning Studio, render the finished future house cleanly!
-        const isBuilt = this.inPlanning
-          ? (part.digCell === null && !part.hiddenBySub)
-          : this.built.has(part.id);
+        // During Pre-Construction Planning Studio, never reveal the finished 3D house!
+        const isBuilt = this.inPlanning ? false : this.built.has(part.id);
         if (part.digCell !== null) {
           if (!isBuilt) {
             const isActive = activeSet.has(part.id);
