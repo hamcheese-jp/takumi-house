@@ -1,23 +1,15 @@
-# みんなの街（Googleスプレッドシート共有）設定手順
+# みんなの街（Googleスプレッドシート共有）設定状況
 
-「匠の家づくり」のオープンワールド風「みんなの街」を、プレイしている全員でリアルタイム共有する手順です（完全無料・管理ゼロ）。
+既存ゲーム（おてんきプランター / SEIGA）と同じ **`clasp` ＋ スタンドアロン Apps Script ＋ 自動スプレッドシート作成** 方式でプロジェクトを作成・デプロイ済みです。
 
-## 3ステップで公開
+- **Apps Script エディタ**: https://script.google.com/d/1YXsnKwxEA5rODfLZeL_D46PRdcngtISsuS9vFtFfmJpjm9JSKoZdSwym/edit
+- **デプロイ済みウェブアプリ URL**: `https://script.google.com/macros/s/AKfycbylMmS7d0ormc_Z5dqIzH8VtYc9UhY7hKibJ47sw_eKVQJZGk84ch_zDK8TOEv7kosZ/exec`
+- **ソース**: [gas/Code.gs](../gas/Code.gs) / [gas/appsscript.json](../gas/appsscript.json)
+- **フロント連携**: [js/town.js](../js/town.js) の `DEFAULT_TOWN_API` に設定済み（初回承認完了前は自動でローカルの街へフォールバックします）
 
-1. **Googleスプレッドシートを新規作成**（名前例：`匠のまち管理表`）
-2. 上部メニュー **「拡張機能」→「Apps Script」** を開き、同梱の [gas_town_backend.gs](./gas_town_backend.gs) の内容をそのまま全部貼り付けて保存
-3. 右上 **「デプロイ」→「新しいデプロイ」** → 種類 **「ウェブアプリ」**
-   - **実行するユーザー**：自分
-   - **アクセスできるユーザー**：全員
-   - デプロイ後に表示される `https://script.google.com/macros/s/.../exec` をコピー
+## あと1回だけの初回承認（約30秒）
 
-## ゲームへ反映する2つの方法
-
-- **自分や少人数で試す**：ゲーム内「みんなの街」右上の **「⚙ 共有」** ボタンに URL を貼って保存
-- **SNS等で全員に同じ街を自動共有する**：[js/town.js](../js/town.js) の `DEFAULT_TOWN_API = ""` にその URL を貼り付けて GitHub Pages へプッシュ
-
-## シートの管理
-
-- `town_plots` シートが自動作成され、`plotId / owner / title / code / status / likes / updatedAt` の1行＝1軒として保存されます。
-- 不要な行を削除したり、管理者が建物を入れ替えたりすることもスプレッドシート上から直接行えます。
-- 同時投稿は `LockService` で競合防止されます。
+1. 上記 **Apps Script エディタ** を開く
+2. 関数プルダウンで **`setup`** を選んで **「実行」** → 権限を許可
+   - 専用スプレッドシート **「匠の家づくり — みんなの街 管理表」** が自動作成され、`town_plots` シートに初期住人8軒が登録されます
+3. まだウェブアプリが開かない場合は、右上の **「デプロイ」→「デプロイを管理」** でアクセスできるユーザーを **「全員」** に確認・再保存してください

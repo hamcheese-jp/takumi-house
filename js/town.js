@@ -5,7 +5,8 @@
   const TOWN_API_KEY = "takumi_town_api_url_v1";
   const TOWN_LOCAL_KEY = "takumi_town_local_v1";
   const TOWN_NICK_KEY = "takumi_town_nick_v1";
-  const DEFAULT_TOWN_API = ""; // Paste your deployed Google Apps Script Web App URL here to share globally!
+  const TOWN_OWNER_KEY = "takumi_town_owner_key_v1";
+  const DEFAULT_TOWN_API = "https://script.google.com/macros/s/AKfycbylMmS7d0ormc_Z5dqIzH8VtYc9UhY7hKibJ47sw_eKVQJZGk84ch_zDK8TOEv7kosZ/exec";
 
   const WORLD_W = 1000;
   const WORLD_H = 740;
@@ -279,6 +280,7 @@
     constructor() {
       this.apiUrl = this._loadApiUrl();
       this.nick = localStorage.getItem(TOWN_NICK_KEY) || "";
+      this.ownerKey = this._loadOrCreateOwnerKey();
       this.records = this._loadLocalRecords();
       this.synced = false;
       this.lastError = "";
@@ -288,6 +290,19 @@
       this.zoom = 1.0;
     }
 
+    _loadOrCreateOwnerKey() {
+      try {
+        const cur = localStorage.getItem(TOWN_OWNER_KEY);
+        if (cur && /^[A-Za-z0-9]{16,64}$/.test(cur)) return cur;
+        const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        let out = "";
+        for (let i = 0; i < 24; i++) out += chars[Math.floor(Math.random() * chars.length)];
+        localStorage.setItem(TOWN_OWNER_KEY, out);
+        return out;
+      } catch {
+        return "";
+      }
+    }
     _loadApiUrl() {
       try { return localStorage.getItem(TOWN_API_KEY) || DEFAULT_TOWN_API || ""; }
       catch { return DEFAULT_TOWN_API || ""; }
@@ -429,7 +444,7 @@
         return { ok: true, mode: "local", record: rec };
       }
       try {
-        const out = await this._postAction({ action: "upsert", ...rec });
+        const out = await this._postAction({ action: "upsert", ...rec, ownerKey: this.ownerKey });
         return { ...out, mode: "sheets", record: rec };
       } catch (e) {
         this.lastError = String(e.message || e);
