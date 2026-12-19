@@ -538,6 +538,8 @@
       el.classList.toggle("hidden", !show);
       if (show && plan) {
         const fl = plan.floors || 2;
+        const isL = plan.shape === "l_shape" || plan.shape === "l_west";
+        this.$("btn-fpv-annex").classList.toggle("hidden", !isL);
         this.$("btn-fpv-f2").classList.toggle("hidden", fl < 2);
         this.$("btn-fpv-f3").classList.toggle("hidden", fl < 3);
         this.$("btn-fpv-roof").classList.toggle("hidden", plan.roofType !== "flat");

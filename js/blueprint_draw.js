@@ -502,9 +502,11 @@
   }
 
   // -------------------------------------------------------------------
-  // 2. Authentic CAD Blueprint Floor Plan (1F / 2F / 3F)
+  // 2. Authentic CAD Blueprint Floor Plan (1F / 2F / 3F) — S=1:100
+  //    Draws exact openings, door-swing arcs, interior fixtures, L-shape
+  //    openings (no sealed rooms!), dimensions in mm, and MEP layers.
   // -------------------------------------------------------------------
-  function drawFloorPlan(canvas, plan, bp, floorNum) {
+  function drawFloorPlan(canvas, plan, bp, floorNum, styles) {
     const { ctx, w, h } = fitCanvas(canvas);
     const fl = Math.min(plan.floors || 2, Math.max(1, floorNum || 1));
     const isL = plan.shape === "l_shape" || plan.shape === "l_west";
@@ -513,288 +515,326 @@
     const gd = plan.garden || "lawn";
     const M = bp.M || 0.91;
 
-    // Classic architectural blueprint navy
-    ctx.fillStyle = "#0e2b47";
+    ctx.fillStyle = "#0b2540";
     ctx.fillRect(0, 0, w, h);
 
-    // Fine white CAD grid
-    ctx.strokeStyle = "rgba(180, 220, 255, 0.08)";
+    // Fine millimeter-module CAD grid
+    ctx.strokeStyle = "rgba(180, 220, 255, 0.07)";
     ctx.lineWidth = 1;
-    for (let gx = 0; gx < w; gx += 16) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
-    for (let gy = 0; gy < h; gy += 16) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
+    for (let gx = 0; gx < w; gx += 14) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
+    for (let gy = 0; gy < h; gy += 14) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
 
-    // Outer frame border
-    ctx.strokeStyle = "rgba(215, 238, 255, 0.72)";
+    ctx.strokeStyle = "rgba(215, 238, 255, 0.78)";
     ctx.lineWidth = 1.4;
-    ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.strokeRect(5, 5, w - 10, h - 10);
 
-    // Coordinate transform from world meters (x: -6..+7.5, z: -5.8..+5.5) into blueprint viewport
-    const lotW = 14.5, lotD = 11.4;
-    const drawW = w - 76, drawH = h - 54;
+    // Scale world meters -> screen px (compact vertical framing leaves room below for dims & title block)
+    const lotW = 15.2, lotD = 12.8;
+    const drawW = w - 68, drawH = h - 62;
     const scale = Math.min(drawW / lotW, drawH / lotD);
-    const cx = w * 0.44;
-    const cy = h * 0.50;
+    const cx = w * 0.42;
+    const cy = h * 0.45;
     const wx = (m) => cx + m * scale;
-    const wz = (m) => cy + m * scale; // +z is South (bottom)
+    const wz = (m) => cy + m * scale;
+    const HW = 4 * M, HD = 3 * M;
 
-    // Lot boundary (120m² assumed: 12m × 10m centered slightly right for carport)
-    const lx0 = wx(-4.9), lx1 = wx(7.1), lz0 = wz(-5.1), lz1 = wz(4.9);
+    // Lot boundary (matching real yard fences & south street curb z=6.22m!)
+    const lx0 = wx(-5.99), lx1 = wx(cp === "wide" ? 7.55 : 6.19), lz0 = wz(isL ? -5.85 : -4.68), lz1 = wz(6.22);
     ctx.save();
     ctx.setLineDash([7, 3, 2, 3]);
     ctx.strokeStyle = "rgba(130, 210, 255, 0.45)";
     ctx.lineWidth = 1.0;
     ctx.strokeRect(lx0, lz0, lx1 - lx0, lz1 - lz0);
     ctx.restore();
-    ctx.fillStyle = "rgba(160, 220, 255, 0.65)";
-    ctx.font = "8px sans-serif";
-    ctx.fillText("敷地境界 120.0m²", lx0 + 4, lz0 + 10);
+    ctx.fillStyle = "rgba(160, 220, 255, 0.7)";
+    ctx.font = "7.5px sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("敷地・塀境界（南側道路縁石）", lx0 + 4, lz0 + 9);
 
-    // Structural column grid lines (通り芯 X1-X5, Y1-Y4)
-    const HW = 4 * M, HD = 3 * M;
+    // Column grid lines (通り芯 X1-X5, Y1-Y4)
     ctx.save();
     ctx.setLineDash([4, 3]);
     ctx.strokeStyle = "rgba(120, 200, 255, 0.25)";
     ctx.lineWidth = 0.8;
-    const xCols = [-4, -2, 0, 2, 4];
-    xCols.forEach((xm, i) => {
+    [-4, -2, 0, 2, 4].forEach((xm, i) => {
       const px = wx(xm * M);
-      ctx.beginPath(); ctx.moveTo(px, lz0 - 6); ctx.lineTo(px, wz(HD) + 14); ctx.stroke();
-      ctx.fillStyle = "#8cd3ff"; ctx.font = "bold 8px sans-serif"; ctx.textAlign = "center";
-      ctx.fillText(`X${i + 1}`, px, lz0 - 11);
+      ctx.beginPath(); ctx.moveTo(px, lz0 - 6); ctx.lineTo(px, wz(HD) + 16); ctx.stroke();
+      ctx.fillStyle = "#8cd3ff"; ctx.font = "bold 7.5px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(`X${i + 1}`, px, lz0 - 10);
     });
-    const yRows = [-3, -1, 1, 3];
-    yRows.forEach((zm, i) => {
+    [-3, -1, 1, 3].forEach((zm, i) => {
       const py = wz(zm * M);
       ctx.beginPath(); ctx.moveTo(lx0 - 10, py); ctx.lineTo(wx(HW) + 16, py); ctx.stroke();
-      ctx.fillStyle = "#8cd3ff"; ctx.font = "bold 8px sans-serif"; ctx.textAlign = "right";
-      ctx.fillText(`Y${4 - i}`, lx0 - 13, py + 3);
+      ctx.fillStyle = "#8cd3ff"; ctx.font = "bold 7.5px sans-serif"; ctx.textAlign = "right";
+      ctx.fillText(`Y${4 - i}`, lx0 - 12, py + 3);
     });
     ctx.restore();
 
-    // Carport parking space on 1F
+    // Carport parking space INSIDE fence & behind street curb!
     if (fl === 1 && cp !== "none") {
       const isWide = cp === "wide";
-      const px0 = wx(isWide ? 3.05 : 3.35), pw = (isWide ? 4.45 : 2.65) * scale;
-      const py0 = wz(2.65), pd = 4.25 * scale;
+      const cpX = isWide ? 4.95 : 4.55;
+      const cpW = isWide ? 4.25 : 2.60;
+      const cpZ = 4.10, cpD = 3.85;
+      const px0 = wx(cpX - cpW * 0.5), py0 = wz(cpZ - cpD * 0.5);
+      const pw = cpW * scale, pd = cpD * scale;
       ctx.save();
       ctx.fillStyle = "rgba(125, 211, 252, 0.14)";
-      ctx.strokeStyle = "#7dd3fc";
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([4, 2]);
-      ctx.fillRect(px0, py0, pw, pd);
-      ctx.strokeRect(px0, py0, pw, pd);
+      ctx.strokeStyle = "#7dd3fc"; ctx.lineWidth = 1.1; ctx.setLineDash([4, 2]);
+      ctx.fillRect(px0, py0, pw, pd); ctx.strokeRect(px0, py0, pw, pd);
       ctx.setLineDash([]);
-      ctx.fillStyle = "#bae6fd";
-      ctx.font = "bold 8px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(isWide ? "CP 2台木調SC" : "CP 1台片持ち", px0 + pw * 0.5, py0 + 11);
-      // Car box icon(s)
+      ctx.fillStyle = "#bae6fd"; ctx.font = "bold 7.5px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(isWide ? "CP 2台SC(敷地内)" : "CP 1台(敷地内)", px0 + pw * 0.5, py0 + 10);
       const n = isWide ? 2 : 1;
       for (let i = 0; i < n; i++) {
-        const kx = px0 + (isWide ? 0.35 + i * 2.1 : 0.48) * scale;
-        ctx.strokeStyle = "rgba(224,242,254,0.7)";
-        ctx.strokeRect(kx, py0 + 1.0 * scale, 1.65 * scale, 2.7 * scale);
+        const kx = px0 + (isWide ? 0.35 + i * 1.95 : 0.45) * scale;
+        ctx.strokeStyle = "rgba(224,242,254,0.65)";
+        ctx.strokeRect(kx, py0 + 0.85 * scale, 1.55 * scale, 2.55 * scale);
       }
       ctx.restore();
     }
 
-    // Main House Floor Area footprint
+    // Helper: CAD double-line window & door-swing arc symbols
+    const drawWinH = (x0, x1, z) => {
+      ctx.save();
+      ctx.strokeStyle = "#0b2540"; ctx.lineWidth = 3.8;
+      ctx.beginPath(); ctx.moveTo(wx(x0), wz(z)); ctx.lineTo(wx(x1), wz(z)); ctx.stroke();
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(wx(x0), wz(z) - 1.5); ctx.lineTo(wx(x1), wz(z) - 1.5);
+      ctx.moveTo(wx(x0), wz(z) + 1.5); ctx.lineTo(wx(x1), wz(z) + 1.5);
+      ctx.stroke();
+      ctx.restore();
+    };
+    const drawWinV = (x, z0, z1) => {
+      ctx.save();
+      ctx.strokeStyle = "#0b2540"; ctx.lineWidth = 3.8;
+      ctx.beginPath(); ctx.moveTo(wx(x), wz(z0)); ctx.lineTo(wx(x), wz(z1)); ctx.stroke();
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(wx(x) - 1.5, wz(z0)); ctx.lineTo(wx(x) - 1.5, wz(z1));
+      ctx.moveTo(wx(x) + 1.5, wz(z0)); ctx.lineTo(wx(x) + 1.5, wz(z1));
+      ctx.stroke();
+      ctx.restore();
+    };
+    const drawDoorArc = (hx, hz, rM, startA, endA, leafAngle) => {
+      const cxD = wx(hx), cyD = wz(hz), rPx = rM * scale;
+      ctx.save();
+      ctx.strokeStyle = "#fde68a"; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(cxD, cyD); ctx.lineTo(cxD + Math.cos(leafAngle) * rPx, cyD + Math.sin(leafAngle) * rPx); ctx.stroke();
+      ctx.strokeStyle = "rgba(253, 230, 138, 0.5)"; ctx.lineWidth = 0.8; ctx.setLineDash([2, 2]);
+      ctx.beginPath(); ctx.arc(cxD, cyD, rPx, startA, endA); ctx.stroke();
+      ctx.restore();
+    };
+
+    // Main House footprint
     const mx0 = wx(-HW), mx1 = wx(HW), mz0 = wz(-HD), mz1 = wz(HD);
     ctx.fillStyle = "rgba(220, 240, 255, 0.10)";
     ctx.fillRect(mx0, mz0, mx1 - mx0, mz1 - mz0);
 
-    // L-Shape / Reverse L-Shape Annex footprint
+    // Thick structural exterior walls (leaving L-shape open portal clear!)
+    ctx.strokeStyle = "#f0f9ff"; ctx.lineWidth = 2.6;
+    ctx.strokeRect(mx0, mz0, mx1 - mx0, mz1 - mz0);
+
+    // L-Shape / Reverse L-Shape Annex with OPEN portal line (no sealed room!)
     if (isL) {
-      const ax0 = wx((isLWest ? -4 : 1) * M), ax1 = wx((isLWest ? -1 : 4) * M), az0 = wz(-5 * M), az1 = wz(-3 * M);
+      const aXM0 = (isLWest ? -4 : 1) * M, aXM1 = (isLWest ? -1 : 4) * M;
+      const ax0 = wx(aXM0), ax1 = wx(aXM1), az0 = wz(-5 * M), az1 = wz(-3 * M);
       ctx.fillStyle = "rgba(220, 240, 255, 0.14)";
       ctx.fillRect(ax0, az0, ax1 - ax0, az1 - az0);
-      ctx.strokeStyle = "#f0f9ff";
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.moveTo(ax0, az1); ctx.lineTo(ax0, az0); ctx.lineTo(ax1, az0); ctx.lineTo(ax1, az1);
-      ctx.stroke();
-      ctx.fillStyle = "#e0f2fe";
-      ctx.font = "bold 8.5px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(fl === 1 ? "袖・和室 3帖" : (fl === 2 ? "袖・書斎 3帖" : "袖・趣味室"), (ax0 + ax1) * 0.5, (az0 + az1) * 0.5 + 3);
+      ctx.strokeStyle = "#f0f9ff"; ctx.lineWidth = 2.6;
+      ctx.beginPath(); ctx.moveTo(ax0, az1); ctx.lineTo(ax0, az0); ctx.lineTo(ax1, az0); ctx.lineTo(ax1, az1); ctx.stroke();
+      // Carve open portal through north wall between main house & annex!
+      ctx.strokeStyle = "#0b2540"; ctx.lineWidth = 4.2;
+      ctx.beginPath(); ctx.moveTo(wx(aXM0 + 0.34), mz0); ctx.lineTo(wx(aXM1 - 0.34), mz0); ctx.stroke();
+      ctx.strokeStyle = "#86efac"; ctx.lineWidth = 1.2; ctx.setLineDash([3, 2]);
+      ctx.beginPath(); ctx.moveTo(wx(aXM0 + 0.34), mz0); ctx.lineTo(wx(aXM1 - 0.34), mz0); ctx.stroke();
+      ctx.setLineDash([]);
+      drawWinH((aXM0 + aXM1) * 0.5 - 0.65, (aXM0 + aXM1) * 0.5 + 0.65, -5 * M);
+      ctx.fillStyle = "#e0f2fe"; ctx.font = "bold 8px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(fl === 1 ? "和室袖 3帖" : `書斎袖 3帖`, (ax0 + ax1) * 0.5, (az0 + az1) * 0.5 + 2);
       drawDimLine(ctx, ax0, az0 - 8, ax1, az0 - 8, "2,730", "#93c5fd", false);
     }
 
-    // Outdoor garden zone on 1F CAD blueprint
+    // Outdoor garden zone on 1F
     if (fl === 1 && gd !== "lawn") {
-      const gx0 = wx(gd === "zen" ? -3.5 * M : -1.5 * M);
-      const gx1 = wx(gd === "zen" ? 1.9 * M : 3.1 * M);
-      const gz0 = wz(HD), gz1 = wz(HD + (gd === "terrace" ? 2.1 : 1.85));
+      const gx0 = wx(gd === "zen" ? -3.3 * M : -1.4 * M);
+      const gx1 = wx(gd === "zen" ? 2.4 * M : 3.1 * M);
+      const gz0 = wz(HD), gz1 = wz(HD + (gd === "terrace" ? 2.0 : 1.85));
       ctx.save();
-      ctx.fillStyle = gd === "deck" ? "rgba(217, 155, 82, 0.25)" : (gd === "zen" ? "rgba(226, 232, 240, 0.18)" : "rgba(186, 230, 253, 0.20)");
-      ctx.strokeStyle = gd === "deck" ? "#fdba74" : "#bae6fd";
-      ctx.setLineDash([3, 2]);
-      ctx.fillRect(gx0, gz0, gx1 - gx0, gz1 - gz0);
-      ctx.strokeRect(gx0, gz0, gx1 - gx0, gz1 - gz0);
+      ctx.fillStyle = gd === "deck" ? "rgba(217,155,82,0.25)" : "rgba(226,232,240,0.18)";
+      ctx.strokeStyle = gd === "deck" ? "#fdba74" : "#bae6fd"; ctx.setLineDash([3, 2]);
+      ctx.fillRect(gx0, gz0, gx1 - gx0, gz1 - gz0); ctx.strokeRect(gx0, gz0, gx1 - gx0, gz1 - gz0);
       ctx.setLineDash([]);
-      ctx.fillStyle = "#e0f2fe"; ctx.font = "bold 7.5px sans-serif"; ctx.textAlign = "center";
-      ctx.fillText(gd === "deck" ? "ワイドウッドデッキ" : (gd === "zen" ? "枯山水・飛び石" : "タイルテラス"), (gx0 + gx1) * 0.5, (gz0 + gz1) * 0.5 + 3);
+      ctx.fillStyle = "#e0f2fe"; ctx.font = "bold 7px sans-serif"; ctx.textAlign = "center";
+      ctx.fillText(gd === "deck" ? "ワイドデッキ" : (gd === "zen" ? "枯山水坪庭" : "タイルテラス"), (gx0 + gx1) * 0.5, (gz0 + gz1) * 0.5 + 3);
       ctx.restore();
     }
 
-    // Exterior thick walls
-    ctx.strokeStyle = "#f0f9ff";
-    ctx.lineWidth = 2.2;
-    ctx.strokeRect(mx0, mz0, mx1 - mx0, mz1 - mz0);
-
-    // Interior room partitions & labels per floor
-    ctx.strokeStyle = "rgba(224, 242, 254, 0.72)";
-    ctx.lineWidth = 1.0;
     const roomLabel = (tx, tz, title, sub) => {
-      ctx.fillStyle = "#f0f9ff";
-      ctx.font = "bold 9px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText(title, wx(tx * M), wz(tz * M) - (sub ? 2 : -2));
-      if (sub) {
-        ctx.fillStyle = "rgba(186, 230, 253, 0.85)";
-        ctx.font = "7.5px sans-serif";
-        ctx.fillText(sub, wx(tx * M), wz(tz * M) + 9);
-      }
+      const lx = wx(tx * M), ly = wz(tz * M);
+      ctx.save();
+      ctx.font = "bold 8px sans-serif";
+      const tw = Math.max(ctx.measureText(title).width, sub ? ctx.measureText(sub).width * 0.85 : 0) + 5;
+      const th = sub ? 17 : 10;
+      ctx.fillStyle = "rgba(11, 37, 64, 0.78)";
+      ctx.fillRect(lx - tw * 0.5, ly - (sub ? 7 : 5), tw, th);
+      ctx.fillStyle = "#f0f9ff"; ctx.textAlign = "center";
+      ctx.fillText(title, lx, ly - (sub ? 0 : -2));
+      if (sub) { ctx.fillStyle = "rgba(186,230,253,0.92)"; ctx.font = "6.8px sans-serif"; ctx.fillText(sub, lx, ly + 8); }
+      ctx.restore();
     };
 
     if (fl === 1) {
-      // Stairwell + Genkan + Bath + Tatami nook + LDK
-      ctx.strokeRect(wx(-4 * M), wz(-3 * M), 2 * M * scale, 2 * M * scale); // bath
-      ctx.strokeRect(wx(-4 * M), wz(1 * M), 2 * M * scale, 2 * M * scale);  // genkan
-      ctx.strokeRect(wx(-2 * M), wz(-2 * M), 1 * M * scale, 3 * M * scale); // stair
-      for (let i = 1; i <= 9; i++) {
-        const sy = wz(-2 * M + (i / 10) * 3 * M);
+      // Exact exterior windows matching OPENINGS in blueprints.js
+      drawWinH(-3.45 * M, -2.55 * M, -HD);
+      if (!isL || isLWest) drawWinH(0.6 * M, 2.6 * M, -HD);
+      drawWinH(-0.9 * M, -0.1 * M, HD);
+      drawWinH(0.25 * M, 3.35 * M, HD);
+      drawWinV(HW, -0.5 * M, 1.5 * M);
+      drawWinV(-HW, -0.75 * M, -0.15 * M);
+      drawWinV(-HW, 0.2 * M, 0.85 * M);
+
+      // Partition walls with real doorway openings matching blueprints.js!
+      ctx.strokeStyle = "rgba(224,242,254,0.82)"; ctx.lineWidth = 1.4;
+      const seg = (x0, z0, x1, z1) => { ctx.beginPath(); ctx.moveTo(wx(x0 * M), wz(z0 * M)); ctx.lineTo(wx(x1 * M), wz(z1 * M)); ctx.stroke(); };
+      seg(-2, -3, -2, -1); // bath east wall
+      seg(-2, -1, -2, 0.05); // toilet/wash east wall
+      seg(-4, -1, -3.24, -1); seg(-2.44, -1, -2, -1); // bath door opening!
+      seg(-4, 0, -2, 0); // toilet/wash divider
+      seg(-4, 1, -3.24, 1); seg(-2.44, 1, -2, 1); // genkan hall opening!
+      // Door swings
+      drawDoorArc(-3.5 * M, HD, 0.9 * M, -Math.PI * 0.5, 0, -Math.PI * 0.45); // main entrance
+      drawDoorArc(-2.44 * M, -1 * M, 0.72 * M, Math.PI * 0.5, Math.PI, Math.PI * 0.6); // bath
+      drawDoorArc(-2.44 * M, 1 * M, 0.72 * M, -Math.PI, -Math.PI * 0.5, -Math.PI * 0.6); // hall
+
+      // Stairwell (13 steps, real tread depth 250mm!)
+      ctx.strokeStyle = "rgba(224,242,254,0.72)"; ctx.lineWidth = 0.9;
+      ctx.strokeRect(wx(-2 * M), wz(-2 * M), 1 * M * scale, 3 * M * scale);
+      for (let i = 1; i <= 12; i++) {
+        const sy = wz(-2 * M + (i / 13) * 3 * M);
         ctx.beginPath(); ctx.moveTo(wx(-2 * M), sy); ctx.lineTo(wx(-1 * M), sy); ctx.stroke();
       }
-      // Tatami corner
-      ctx.fillStyle = "rgba(163, 230, 53, 0.14)";
+      // Kitchen island & bath tub CAD fixtures
+      ctx.strokeStyle = "rgba(186,230,253,0.75)";
+      ctx.strokeRect(wx(0.5 * M), wz(-1.6 * M), 2.3 * M * scale, 0.9 * M * scale); // island kitchen
+      ctx.strokeRect(wx(-3.8 * M), wz(-2.8 * M), 1.45 * M * scale, 0.85 * M * scale); // bathtub
+      // Tatami nook
+      ctx.fillStyle = "rgba(163,230,53,0.14)";
       ctx.fillRect(wx(1.8 * M), wz(0.85 * M), 2.1 * M * scale, 2.05 * M * scale);
       ctx.strokeRect(wx(1.8 * M), wz(0.85 * M), 2.1 * M * scale, 2.05 * M * scale);
 
-      // Floor heating coils inside LDK!
       if (plan.floorHeat && plan.floorHeat !== "none") {
         ctx.save();
-        ctx.strokeStyle = plan.floorHeat === "hotwater" ? "#fb923c" : "#facc15";
-        ctx.lineWidth = 1.4;
+        ctx.strokeStyle = plan.floorHeat === "hotwater" ? "#fb923c" : "#facc15"; ctx.lineWidth = 1.3;
         ctx.beginPath();
         for (let i = 0; i < 6; i++) {
-          const ly = wz(-1.6 * M + i * 0.42 * M);
-          const lxA = wx(-0.5 * M), lxB = wx(3.3 * M);
+          const ly = wz(-0.7 * M + i * 0.45 * M), lxA = wx(-0.4 * M), lxB = wx(3.2 * M);
           if (i === 0) ctx.moveTo(lxA, ly);
           ctx.lineTo(i % 2 === 0 ? lxB : lxA, ly);
-          if (i < 5) ctx.lineTo(i % 2 === 0 ? lxB : lxA, wz(-1.6 * M + (i + 1) * 0.42 * M));
+          if (i < 5) ctx.lineTo(i % 2 === 0 ? lxB : lxA, wz(-0.7 * M + (i + 1) * 0.45 * M));
         }
         ctx.stroke();
         ctx.fillStyle = plan.floorHeat === "hotwater" ? "#fdba74" : "#fde047";
-        ctx.font = "bold 7.5px sans-serif";
-        ctx.textAlign = "left";
-        ctx.fillText(plan.floorHeat === "hotwater" ? "温水床暖" : "PTC床暖", wx(-0.5 * M), wz(-2.05 * M));
+        ctx.font = "bold 7px sans-serif"; ctx.textAlign = "left";
+        ctx.fillText(plan.floorHeat === "hotwater" ? "温水床暖" : "PTC床暖", wx(-0.4 * M), wz(-1.05 * M));
         ctx.restore();
       }
-
-      // Type-1 Heat-exchange ducts overlay
       if (plan.vent === "type1") {
         ctx.save();
-        ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = "#38bdf8";
-        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 2]); ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 1.3;
         ctx.beginPath();
-        ctx.moveTo(wx(-2.8 * M), wz(-0.3 * M));
-        ctx.lineTo(wx(3.2 * M), wz(-0.3 * M));
-        ctx.moveTo(wx(1.5 * M), wz(-0.3 * M));
-        ctx.lineTo(wx(1.5 * M), wz(2.1 * M));
-        ctx.moveTo(wx(-2.8 * M), wz(-0.3 * M));
-        ctx.lineTo(wx(-2.8 * M), wz(-2.2 * M));
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = "#38bdf8";
-        ctx.fillRect(wx(-3.2 * M), wz(-0.6 * M), 0.7 * M * scale, 0.55 * M * scale);
-        ctx.fillStyle = "#082032"; ctx.font = "bold 7px sans-serif"; ctx.textAlign = "center";
+        ctx.moveTo(wx(-2.8 * M), wz(-0.3 * M)); ctx.lineTo(wx(3.2 * M), wz(-0.3 * M));
+        ctx.moveTo(wx(1.5 * M), wz(-0.3 * M)); ctx.lineTo(wx(1.5 * M), wz(2.1 * M));
+        ctx.moveTo(wx(-2.8 * M), wz(-0.3 * M)); ctx.lineTo(wx(-2.8 * M), wz(-2.2 * M));
+        ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = "#38bdf8"; ctx.fillRect(wx(-3.2 * M), wz(-0.6 * M), 0.7 * M * scale, 0.55 * M * scale);
+        ctx.fillStyle = "#082032"; ctx.font = "bold 6.5px sans-serif"; ctx.textAlign = "center";
         ctx.fillText("V1", wx(-2.85 * M), wz(-0.22 * M));
         ctx.restore();
       }
-
-      // Seismic dampers red X markers on shear corners
       if (plan.seismic === "damper") {
         ctx.save();
-        ctx.strokeStyle = "#f87171";
-        ctx.lineWidth = 2.0;
-        const markX = (tx, tz) => {
+        ctx.strokeStyle = "#f87171"; ctx.lineWidth = 1.8;
+        const dmPts = plan.shape === "l_shape"
+          ? [[3.85, -2.0], [-3.8, 1.85], [-3.8, -0.5]]
+          : [[3.3, -2.8], [-3.8, 1.85], [-3.8, -0.5]];
+        dmPts.forEach(([tx, tz]) => {
           const px = wx(tx * M), py = wz(tz * M);
-          ctx.beginPath();
-          ctx.moveTo(px - 5, py - 5); ctx.lineTo(px + 5, py + 5);
-          ctx.moveTo(px + 5, py - 5); ctx.lineTo(px - 5, py + 5);
-          ctx.stroke();
-        };
-        markX(2.9, -2.8);
-        markX(-3.8, 1.85);
-        markX(-3.8, -0.5);
-        ctx.fillStyle = "#fca5a5"; ctx.font = "bold 7.5px sans-serif"; ctx.textAlign = "right";
-        ctx.fillText("×制震ダンパー", wx(3.85 * M), wz(-2.25 * M));
+          ctx.beginPath(); ctx.moveTo(px - 4.5, py - 4.5); ctx.lineTo(px + 4.5, py + 4.5); ctx.moveTo(px + 4.5, py - 4.5); ctx.lineTo(px - 4.5, py + 4.5); ctx.stroke();
+        });
         ctx.restore();
       }
-
-      roomLabel(-3.0, -2.0, "浴室", "2帖");
+      roomLabel(-3.0, -2.0, "浴室", "1616");
+      roomLabel(-3.0, -0.5, "トイレ", "1帖");
+      roomLabel(-3.0, 0.5, "洗面", "2帖");
       roomLabel(-3.0, 2.0, "玄関", "土間");
-      roomLabel(1.5, -0.5, "LDK", "約16帖");
-      roomLabel(2.85, 1.85, "畳コーナー", "2帖");
+      roomLabel(1.5, -0.4, "LDK", "16帖");
+      roomLabel(2.85, 1.85, "畳", "2帖");
       roomLabel(-1.5, -0.5, "階段", "UP");
     } else if (fl === 2) {
-      // 2F rooms + south balcony
-      ctx.beginPath();
-      ctx.moveTo(wx(0), wz(-3 * M)); ctx.lineTo(wx(0), wz(3 * M));
-      ctx.stroke();
-      ctx.strokeRect(wx(-2 * M), wz(-2 * M), 1 * M * scale, 3 * M * scale); // stair hall
-      // South Balcony
-      const by0 = wz(HD), by1 = wz(HD + 1.1);
-      ctx.fillStyle = "rgba(186, 230, 253, 0.16)";
-      ctx.fillRect(wx(-0.4), by0, 4.4 * scale, by1 - by0);
-      ctx.strokeRect(wx(-0.4), by0, 4.4 * scale, by1 - by0);
-      roomLabel(1.9, 3.65, "バルコニー", "");
-      roomLabel(2.0, 0, "主寝室", "約8帖");
-      roomLabel(-2.6, 0, "洋室", "約6帖");
+      drawWinH(-3.4 * M, -2.35 * M, HD); drawWinH(0.35 * M, 3.15 * M, HD);
+      drawWinV(HW, -2.25 * M, -1.25 * M); drawWinV(HW, 0.1 * M, 1.7 * M);
+      if (!isL || isLWest) drawWinH(0.5 * M, 2.6 * M, -HD);
+      drawWinV(-HW, 0.25 * M, 1.75 * M);
+      ctx.strokeStyle = "rgba(224,242,254,0.82)"; ctx.lineWidth = 1.4;
+      const seg = (x0, z0, x1, z1) => { ctx.beginPath(); ctx.moveTo(wx(x0 * M), wz(z0 * M)); ctx.lineTo(wx(x1 * M), wz(z1 * M)); ctx.stroke(); };
+      seg(-2, 0.1, -2, 3); seg(-2, -1.6, -2, -1.0); // doorway open!
+      seg(0.45, -1, 4, -1); // study doorway open!
+      drawDoorArc(-2 * M, 0.1 * M, 0.85 * M, Math.PI * 0.5, Math.PI, -Math.PI * 0.8);
+      ctx.strokeRect(wx(-2 * M), wz(-2 * M), 1 * M * scale, 3 * M * scale);
+      // Master bed & study desk CAD rectangles
+      ctx.strokeStyle = "rgba(186,230,253,0.68)";
+      ctx.strokeRect(wx(0.8 * M), wz(0.3 * M), 2.0 * M * scale, 2.1 * M * scale);
+      ctx.strokeRect(wx(0.6 * M), wz(-2.65 * M), 1.8 * M * scale, 0.78 * M * scale);
+      // Balcony
+      ctx.fillStyle = "rgba(186,230,253,0.16)";
+      ctx.fillRect(wx(-0.2), wz(HD), 3.6 * scale, 1.12 * scale);
+      ctx.strokeRect(wx(-0.2), wz(HD), 3.6 * scale, 1.12 * scale);
+      roomLabel(1.8, 3.65, "バルコニー", "1.12m出");
+      roomLabel(1.9, 1.3, "主寝室", "8帖");
+      roomLabel(1.5, -2.0, "書斎", "4帖");
+      roomLabel(-2.9, 0.6, "洋室", "6帖");
       roomLabel(-1.5, -0.5, "階段", "DN");
     } else {
-      // 3F Sky Lounge
+      drawWinH(-1.2 * M, 2.5 * M, HD);
       ctx.strokeRect(wx(-2 * M), wz(-2 * M), 1 * M * scale, 3 * M * scale);
-      roomLabel(1.2, -0.2, "スカイラウンジ", "大開口南窓");
-      roomLabel(-2.6, 0, "マルチ部屋", "納戸/書斎");
+      ctx.strokeStyle = "rgba(186,230,253,0.68)";
+      ctx.strokeRect(wx(0.4 * M), wz(-1.6 * M), 2.3 * M * scale, 0.9 * M * scale);
+      roomLabel(1.5, -0.2, "スカイラウンジ", "パノラマ南窓");
+      roomLabel(-2.9, 0.2, "マルチ部屋", "納戸/趣味");
       roomLabel(-1.5, -0.5, "階段", "DN");
     }
 
-    // Highlight South sliding glass opening
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 3.2;
-    ctx.beginPath(); ctx.moveTo(wx(0.2 * M), mz1); ctx.lineTo(wx(3.2 * M), mz1); ctx.stroke();
-
-    // Dimension lines
-    drawDimLine(ctx, mx0, mz1 + (fl === 2 ? 22 : 13), mx1, mz1 + (fl === 2 ? 22 : 13), "7,280 mm (8M)", "#bae6fd", false);
+    const dimY = fl === 1 && gd !== "lawn" ? wz(HD + (gd === "terrace" ? 2.0 : 1.85)) + 13 : (fl === 2 ? wz(HD) + 1.12 * scale + 13 : mz1 + 14);
+    drawDimLine(ctx, mx0, dimY, mx1, dimY, "7,280 mm (8M)", "#bae6fd", false);
     drawDimLine(ctx, mx0 - 14, mz0, mx0 - 14, mz1, "5,460 (6M)", "#bae6fd", true);
 
-    // North Compass Symbol top-right
-    const nx = w - 26, ny = 28;
+    // North Compass
+    const nx = w - 24, ny = 24;
     ctx.strokeStyle = "#bae6fd"; ctx.lineWidth = 1.1;
-    ctx.beginPath(); ctx.arc(nx, ny, 12, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(nx, ny, 11, 0, Math.PI * 2); ctx.stroke();
     ctx.fillStyle = "#38bdf8";
-    ctx.beginPath(); ctx.moveTo(nx, ny - 10); ctx.lineTo(nx - 4, ny + 2); ctx.lineTo(nx + 4, ny + 2); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = "#f0f9ff"; ctx.font = "bold 8px sans-serif"; ctx.textAlign = "center";
-    ctx.fillText("N", nx, ny + 9);
+    ctx.beginPath(); ctx.moveTo(nx, ny - 9); ctx.lineTo(nx - 3.5, ny + 2); ctx.lineTo(nx + 3.5, ny + 2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#f0f9ff"; ctx.font = "bold 7.5px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("N", nx, ny + 8.5);
 
-    // Title block bottom-right
-    const bw = 152, bh = 32;
-    ctx.fillStyle = "rgba(9, 29, 50, 0.90)";
-    ctx.fillRect(w - bw - 8, h - bh - 8, bw, bh);
-    ctx.strokeStyle = "rgba(215, 238, 255, 0.7)";
-    ctx.lineWidth = 1.0;
-    ctx.strokeRect(w - bw - 8, h - bh - 8, bw, bh);
-    ctx.fillStyle = "#f0f9ff"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "left";
-    ctx.fillText(`${fl}階平面図（CADイメージ）`, w - bw, h - bh + 5);
-    ctx.fillStyle = "#93c5fd"; ctx.font = "8px sans-serif";
-    ctx.fillText(`建ぺい ${bp.coveragePct}% / 容積 ${bp.farPct}% / ${bp.floorAreaM2}m²`, w - bw, h - bh + 18);
+    // Title block (compact bottom-right corner clear of carport footprint)
+    const bw = 152, bh = 26;
+    ctx.fillStyle = "rgba(7, 23, 40, 0.94)";
+    ctx.fillRect(w - bw - 6, h - bh - 5, bw, bh);
+    ctx.strokeStyle = "rgba(215, 238, 255, 0.72)"; ctx.lineWidth = 1.0;
+    ctx.strokeRect(w - bw - 6, h - bh - 5, bw, bh);
+    ctx.fillStyle = "#f0f9ff"; ctx.font = "bold 9px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText(`${fl}階平面図（S=1:100 / mm）`, w - bw + 1, h - bh + 5);
+    ctx.fillStyle = "#93c5fd"; ctx.font = "7px sans-serif";
+    ctx.fillText(`建ぺい ${bp.coveragePct}% / 容積 ${bp.farPct}% / ${bp.floorAreaM2}m²`, w - bw + 1, h - bh + 16);
   }
 
   // -------------------------------------------------------------------
-  // 3. Elevation & Structural Section Concept Drawing (South + Cut)
+  // 3. Detailed South Elevation + Authentic Cross-Section (矩計図) S=1:100
+  //    Uses real blueprints.js millimeter heights, foundation rebar,
+  //    crushed stone, sill/beams, insulation, rafters, stair treads & MEP!
   // -------------------------------------------------------------------
   function drawElevation(canvas, plan, bp, diag, styles) {
     const { ctx, w, h } = fitCanvas(canvas);
@@ -803,148 +843,258 @@
     const pal = resolvePalette(bp, styles);
     const elevWall = pal.siding.color || "#f1ece2";
     const elevRoof = pal.roof.color || "#3f4b56";
+    const sashCol = pal.sash.color || "#2d3035";
+    const insulItem = (bp && bp.getStyleItem && styles && bp.getStyleItem(styles, "insul")) || { color: "#f472b6", name: "グラスウール" };
+    const insulCol = insulItem.color || "#f472b6";
 
-    // Crisp white architectural drafting sheet
-    ctx.fillStyle = "#f7fafc";
+    // Crisp architectural drafting paper
+    ctx.fillStyle = "#fafbfd";
     ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = "rgba(30, 64, 110, 0.08)";
-    ctx.lineWidth = 1;
-    for (let gx = 0; gx < w; gx += 16) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
-    for (let gy = 0; gy < h; gy += 16) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
-    ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.2; ctx.strokeRect(6, 6, w - 12, h - 12);
+    ctx.strokeStyle = "rgba(30, 64, 110, 0.07)"; ctx.lineWidth = 1;
+    for (let gx = 0; gx < w; gx += 14) { ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke(); }
+    for (let gy = 0; gy < h; gy += 14) { ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke(); }
+    ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.2; ctx.strokeRect(5, 5, w - 10, h - 10);
 
-    const floorM = 2.70;
-    const eaveM = 0.55 + floors * floorM + 0.11;
-    const topM = rt === "gable" ? eaveM + 1.15 : (rt === "shed" ? eaveM + 1.65 : eaveM + 2.40);
+    // Exact world heights (meters) from blueprints.js
+    const eaveM = 3.36 + (floors - 1) * 2.70;
+    const ridgeM = rt === "gable" ? eaveM + 1.15 : (rt === "shed" ? eaveM + 1.65 : eaveM + 2.40);
     const glY = h - 42;
-    const maxDrawH = h - 78;
-    const sy = maxDrawH / Math.max(9.0, topM + 0.8);
+    const maxDrawH = h - 92;
+    const sy = maxDrawH / Math.max(8.2, ridgeM + 0.9);
     const Y = (m) => glY - m * sy;
 
-    // Ground line (GL ±0)
-    ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.moveTo(16, glY); ctx.lineTo(w - 16, glY); ctx.stroke();
-    ctx.fillStyle = "#64748b"; ctx.font = "bold 8.5px sans-serif"; ctx.textAlign = "left";
-    ctx.fillText("GL ±0", 16, glY + 11);
+    // Ground hatching strip
+    ctx.fillStyle = "rgba(120, 113, 108, 0.14)";
+    ctx.fillRect(10, glY, w - 20, 12);
+    ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(10, glY); ctx.lineTo(w - 10, glY); ctx.stroke();
+    ctx.fillStyle = "#475569"; ctx.font = "bold 7.5px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText("GL ±0", 12, glY + 9);
 
-    // LEFT HALF: South Elevation (南立面)
-    const ex = w * 0.28;
-    const ew = Math.min(130, w * 0.34);
-    ctx.fillStyle = "#cbd5e1";
-    ctx.fillRect(ex - ew * 0.5, Y(0.38), ew, glY - Y(0.38)); // foundation visible
-    ctx.fillStyle = elevWall;
-    ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.3;
-    ctx.fillRect(ex - ew * 0.5, Y(eaveM), ew, Y(0.38) - Y(eaveM));
-    ctx.strokeRect(ex - ew * 0.5, Y(eaveM), ew, Y(0.38) - Y(eaveM));
-    // Windows
-    for (let f = 0; f < floors; f++) {
-      const fy0 = Y(0.55 + f * floorM + 2.15), fy1 = Y(0.55 + f * floorM + 0.15 + (f > 0 ? 0.65 : 0));
-      ctx.fillStyle = "#93c5fd";
-      ctx.fillRect(ex + ew * 0.02, fy0, ew * 0.36, fy1 - fy0);
-      ctx.strokeRect(ex + ew * 0.02, fy0, ew * 0.36, fy1 - fy0);
-      ctx.fillStyle = f === 0 ? "#8c5b34" : "#93c5fd";
-      ctx.fillRect(ex - ew * 0.36, fy0 + 2, ew * 0.19, fy1 - fy0 - 2);
-      ctx.strokeRect(ex - ew * 0.36, fy0 + 2, ew * 0.19, fy1 - fy0 - 2);
+    // -------- LEFT: South Elevation (南立面図) --------
+    const ex = w * 0.27;
+    const ew = Math.min(138, w * 0.36);
+    const sxM = ew / 7.28; // real meter -> px horizontal scale matching 7,280mm!
+    const X = (m) => ex + m * sxM;
+
+    // Foundation stem wall + ventilation slit
+    ctx.fillStyle = "#cbd5e1"; ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.0;
+    ctx.fillRect(X(-3.64), Y(0.38), ew, glY - Y(0.38));
+    ctx.strokeRect(X(-3.64), Y(0.38), ew, glY - Y(0.38));
+    ctx.fillStyle = "#334155";
+    ctx.fillRect(X(-3.64), Y(0.41), ew, 2); // foundation flashing drip cap!
+
+    // Exterior wall body
+    ctx.fillStyle = elevWall; ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.3;
+    ctx.fillRect(X(-3.64), Y(eaveM), ew, Y(0.38) - Y(eaveM));
+    ctx.strokeRect(X(-3.64), Y(eaveM), ew, Y(0.38) - Y(eaveM));
+
+    // Downspouts left/right
+    ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(X(-3.68), Y(eaveM)); ctx.lineTo(X(-3.68), glY); ctx.moveTo(X(3.68), Y(eaveM)); ctx.lineTo(X(3.68), glY); ctx.stroke();
+
+    // Exact openings matching OPENINGS.south1F / south2F / 3F!
+    const drawElevWin = (x0, x1, y0, y1, kind) => {
+      ctx.fillStyle = kind === "door" ? "#7c4e29" : "#b8dcf2";
+      ctx.strokeStyle = sashCol; ctx.lineWidth = 1.2;
+      ctx.fillRect(X(x0), Y(y1), (x1 - x0) * sxM, Y(y0) - Y(y1));
+      ctx.strokeRect(X(x0), Y(y1), (x1 - x0) * sxM, Y(y0) - Y(y1));
+      if (kind === "slider") {
+        ctx.beginPath(); ctx.moveTo(X((x0 + x1) * 0.5), Y(y1)); ctx.lineTo(X((x0 + x1) * 0.5), Y(y0)); ctx.stroke();
+      } else if (kind === "door") {
+        // Entrance canopy overhang
+        ctx.fillStyle = "#2c3138"; ctx.fillRect(X(x0 - 0.15), Y(y1 + 0.14), (x1 - x0 + 0.30) * sxM, 3.2);
+      }
+    };
+    const M = 0.91;
+    drawElevWin(-3.5 * M, -2.45 * M, 0.55, 2.65, "door");
+    drawElevWin(-0.9 * M, -0.1 * M, 1.55, 2.55, "win");
+    drawElevWin(0.25 * M, 3.35 * M, 0.55, 2.62, "slider");
+    if (floors >= 2) {
+      drawElevWin(-3.4 * M, -2.35 * M, 4.30, 5.45, "win");
+      drawElevWin(0.35 * M, 3.15 * M, 3.40, 5.48, "slider");
+      // 2F Balcony railing elevation
+      ctx.fillStyle = "rgba(255,255,255,0.58)"; ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.0;
+      ctx.fillRect(X(0.0), Y(4.48), 3.3 * sxM, Y(3.36) - Y(4.48));
+      ctx.strokeRect(X(0.0), Y(4.48), 3.3 * sxM, Y(3.36) - Y(4.48));
+      ctx.fillStyle = "#8b5c34"; ctx.fillRect(X(0.0), Y(4.52), 3.3 * sxM, 2.5);
     }
-    // Roof elevation profile
+    if (floors >= 3) {
+      drawElevWin(-1.2 * M, 2.5 * M, 7.05, 8.31, "slider");
+    }
+
+    // Roof profiles with real overhang (500mm) + slope badge + solar PV!
     if (rt === "gable") {
-      fillPoly(ctx, [[ex - ew * 0.56, Y(eaveM)], [ex + ew * 0.56, Y(eaveM)], [ex + ew * 0.56, Y(eaveM + 1.15)], [ex - ew * 0.56, Y(eaveM + 1.15)]], elevRoof, "#1e293b", 1.3);
+      ctx.fillStyle = elevRoof; ctx.strokeStyle = "#0f172a"; ctx.lineWidth = 1.4;
+      ctx.fillRect(X(-4.14), Y(eaveM + 1.15), 8.28 * sxM, Y(eaveM - 0.14) - Y(eaveM + 1.15));
+      ctx.strokeRect(X(-4.14), Y(eaveM + 1.15), 8.28 * sxM, Y(eaveM - 0.14) - Y(eaveM + 1.15));
+      if (pal.roof.hasSolar) {
+        ctx.fillStyle = "#1d3d6e"; ctx.strokeStyle = "#93c5fd"; ctx.lineWidth = 0.8;
+        ctx.fillRect(X(-2.5), Y(eaveM + 0.92), 5.0 * sxM, Y(eaveM + 0.22) - Y(eaveM + 0.92));
+        ctx.strokeRect(X(-2.5), Y(eaveM + 0.92), 5.0 * sxM, Y(eaveM + 0.22) - Y(eaveM + 0.92));
+      }
+      ctx.fillStyle = "#1e293b"; ctx.font = "bold 7px sans-serif"; ctx.textAlign = "right";
+      ctx.fillText("4.2寸勾配", X(4.14), Y(eaveM + 1.25));
     } else if (rt === "shed") {
-      fillPoly(ctx, [[ex - ew * 0.56, Y(eaveM + 1.65)], [ex + ew * 0.56, Y(eaveM + 1.65)], [ex + ew * 0.56, Y(eaveM)], [ex - ew * 0.56, Y(eaveM)]], elevWall, "#1e293b", 1.2);
-      ctx.fillStyle = elevRoof; ctx.fillRect(ex - ew * 0.58, Y(eaveM + 1.72), ew * 1.16, 4);
+      ctx.fillStyle = elevWall; ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.2;
+      ctx.fillRect(X(-3.64), Y(eaveM + 1.65), ew, Y(eaveM) - Y(eaveM + 1.65));
+      ctx.strokeRect(X(-3.64), Y(eaveM + 1.65), ew, Y(eaveM) - Y(eaveM + 1.65));
+      ctx.fillStyle = elevRoof; ctx.fillRect(X(-4.14), Y(eaveM + 1.78), 8.28 * sxM, 4.5);
     } else {
-      ctx.fillStyle = elevWall; ctx.fillRect(ex - ew * 0.5, Y(eaveM + 1.2), ew, Y(eaveM) - Y(eaveM + 1.2));
-      ctx.strokeRect(ex - ew * 0.5, Y(eaveM + 1.2), ew, Y(eaveM) - Y(eaveM + 1.2));
-      ctx.fillStyle = shadeHex(elevWall, -14); ctx.fillRect(ex - ew * 0.42, Y(eaveM + 2.35), ew * 0.32, Y(eaveM + 1.2) - Y(eaveM + 2.35));
-      ctx.strokeRect(ex - ew * 0.42, Y(eaveM + 2.35), ew * 0.32, Y(eaveM + 1.2) - Y(eaveM + 2.35));
+      ctx.fillStyle = elevWall; ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.2;
+      ctx.fillRect(X(-3.64), Y(eaveM + 1.24), ew, Y(eaveM) - Y(eaveM + 1.24));
+      ctx.strokeRect(X(-3.64), Y(eaveM + 1.24), ew, Y(eaveM) - Y(eaveM + 1.24));
+      ctx.fillStyle = "#2d3035"; ctx.fillRect(X(-3.72), Y(eaveM + 1.32), 7.44 * sxM, 3);
+      ctx.fillStyle = shadeHex(elevWall, -12);
+      ctx.fillRect(X(-3.0 * M), Y(eaveM + 2.40), 2.1 * M * sxM, Y(eaveM + 1.24) - Y(eaveM + 2.40));
+      ctx.strokeRect(X(-3.0 * M), Y(eaveM + 2.40), 2.1 * M * sxM, Y(eaveM + 1.24) - Y(eaveM + 2.40));
     }
-    ctx.fillStyle = "#1e293b"; ctx.font = "bold 9.5px sans-serif"; ctx.textAlign = "center";
-    ctx.fillText("南立面図", ex, glY + 14);
 
-    // RIGHT HALF: Structural Section Diagram (断面矩計図)
-    const sx = w * 0.72;
-    const sw = Math.min(115, w * 0.28);
-    // Underground mat foundation + crushed stone
-    ctx.fillStyle = "#78716c"; ctx.fillRect(sx - sw * 0.55, glY + 9, sw * 1.1, 4);
-    ctx.fillStyle = "#94a3b8"; ctx.fillRect(sx - sw * 0.52, glY + 4, sw * 1.04, 6);
-    ctx.fillRect(sx - sw * 0.48, Y(0.38), 5, glY + 4 - Y(0.38));
-    ctx.fillRect(sx + sw * 0.48 - 5, Y(0.38), 5, glY + 4 - Y(0.38));
-    // Section floors + insulation + roof
-    ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.6;
-    ctx.strokeRect(sx - sw * 0.48, Y(eaveM), sw * 0.96, Y(0.38) - Y(eaveM));
-    // Insulation pink band inside outer walls
-    ctx.fillStyle = "rgba(244, 114, 182, 0.35)";
-    ctx.fillRect(sx - sw * 0.46, Y(eaveM), 4, Y(0.55) - Y(eaveM));
-    ctx.fillRect(sx + sw * 0.46 - 4, Y(eaveM), 4, Y(0.55) - Y(eaveM));
-    ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
-    ctx.fillRect(sx - sw * 0.44, Y(0.52), sw * 0.88, 3); // floor insulation
+    drawDimLine(ctx, X(-3.64), glY + 20, X(3.64), glY + 20, "7,280 mm", "#334155", false);
+    ctx.fillStyle = "#0f172a"; ctx.font = "bold 9px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("南立面図 (S=1:100)", ex, glY + 31);
+
+    // -------- RIGHT: Detailed Cross-Section (A-A' 矩計図) --------
+    const sx = w * 0.70;
+    const sw = Math.min(116, w * 0.29);
+    const szM = sw / 5.46; // real depth 5,460mm
+    const SX = (z) => sx + z * szM;
+
+    // Sub-grade foundation section (Crushed stone 150 + Base slab 200 + Rebar double line + Stem 150!)
+    ctx.fillStyle = "#78716c";
+    ctx.fillRect(SX(-2.98), glY + 11, 5.96 * szM, 4.5); // crushed stone 150
+    ctx.fillStyle = "#94a3b8"; ctx.strokeStyle = "#334155"; ctx.lineWidth = 0.8;
+    ctx.fillRect(SX(-2.88), glY + 4, 5.76 * szM, 7); // mat slab 200
+    ctx.strokeRect(SX(-2.88), glY + 4, 5.76 * szM, 7);
+    ctx.strokeStyle = "#b91c1c"; ctx.lineWidth = 1.0; // D10/D13 rebar line inside slab!
+    ctx.beginPath(); ctx.moveTo(SX(-2.75), glY + 7.5); ctx.lineTo(SX(2.75), glY + 7.5); ctx.stroke();
+    // Stem walls rising to GL+380
+    ctx.fillStyle = "#94a3b8";
+    ctx.fillRect(SX(-2.73), Y(0.38), 5.5, glY + 4 - Y(0.38));
+    ctx.fillRect(SX(2.73) - 5.5, Y(0.38), 5.5, glY + 4 - Y(0.38));
+    // Floor insulation band (t=80)
+    ctx.fillStyle = "rgba(56, 189, 248, 0.55)";
+    ctx.fillRect(SX(-2.55), Y(0.50), 5.10 * szM, 3.5);
+
+    // Timber exterior stud framing + selected INSULATION fill + drywall liner!
+    ctx.fillStyle = "#f8fafc"; ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1.4;
+    ctx.fillRect(SX(-2.73), Y(eaveM), sw, Y(0.38) - Y(eaveM));
+    ctx.strokeRect(SX(-2.73), Y(eaveM), sw, Y(0.38) - Y(eaveM));
+    ctx.fillStyle = insulCol;
+    ctx.fillRect(SX(-2.64), Y(eaveM), 4.5, Y(0.55) - Y(eaveM));
+    ctx.fillRect(SX(2.64) - 4.5, Y(eaveM), 4.5, Y(0.55) - Y(eaveM));
+
+    // Floor slabs, beams, floor-heating dot loops, ceiling duct, dampers & STAIR section!
     for (let f = 0; f < floors; f++) {
-      const fy = Y(0.55 + f * floorM);
-      ctx.fillStyle = "#d4a373";
-      ctx.fillRect(sx - sw * 0.48, fy, sw * 0.96, 3);
+      const fy = f === 0 ? 0.55 : (f === 1 ? 3.40 : 6.10);
+      const nextCeil = fy + 2.55;
+      // Floor deck + oak finish
+      ctx.fillStyle = "#9c6d42"; ctx.fillRect(SX(-2.73), Y(fy + 0.02), sw, 4);
+      ctx.fillStyle = "#d4a373"; ctx.fillRect(SX(-2.64), Y(fy + 0.04), 5.28 * szM, 2);
+      // Ceiling drywall line
+      ctx.strokeStyle = "#475569"; ctx.lineWidth = 0.8;
+      ctx.beginPath(); ctx.moveTo(SX(-2.62), Y(nextCeil)); ctx.lineTo(SX(2.62), Y(nextCeil)); ctx.stroke();
+
       if (f === 0 && plan.floorHeat !== "none") {
-        ctx.fillStyle = "#ea580c";
-        ctx.fillRect(sx - sw * 0.35, fy - 2, sw * 0.7, 2.5); // floor heating layer
+        ctx.fillStyle = plan.floorHeat === "hotwater" ? "#ea580c" : "#eab308";
+        for (let px = -1.6; px <= 1.8; px += 0.42) {
+          ctx.beginPath(); ctx.arc(SX(px), Y(fy + 0.06), 1.6, 0, Math.PI * 2); ctx.fill();
+        }
       }
       if (f === 0 && plan.vent === "type1") {
-        ctx.strokeStyle = "#0284c7"; ctx.lineWidth = 1.8;
-        ctx.beginPath(); ctx.moveTo(sx - sw * 0.32, fy - floorM * sy + 6); ctx.lineTo(sx + sw * 0.32, fy - floorM * sy + 6); ctx.stroke();
+        ctx.strokeStyle = "#0284c7"; ctx.lineWidth = 2.0;
+        ctx.beginPath(); ctx.moveTo(SX(-1.9), Y(nextCeil + 0.14)); ctx.lineTo(SX(1.9), Y(nextCeil + 0.14)); ctx.stroke();
+        ctx.fillStyle = "#0284c7"; ctx.fillRect(SX(-1.9), Y(nextCeil + 0.25), 9, 5);
       }
       if (f === 0 && plan.seismic === "damper") {
-        ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.5;
+        ctx.strokeStyle = "#dc2626"; ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.moveTo(sx - sw * 0.38, fy); ctx.lineTo(sx - sw * 0.14, fy - floorM * sy + 4);
-        ctx.moveTo(sx - sw * 0.14, fy); ctx.lineTo(sx - sw * 0.38, fy - floorM * sy + 4);
+        ctx.moveTo(SX(-2.2), Y(fy)); ctx.lineTo(SX(-0.8), Y(nextCeil));
+        ctx.moveTo(SX(-0.8), Y(fy)); ctx.lineTo(SX(-2.2), Y(nextCeil));
+        ctx.stroke();
+      }
+      // Staircase sawtooth section connecting f -> f+1!
+      if (f < floors - 1) {
+        ctx.strokeStyle = "#b45309"; ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        const steps = 12;
+        for (let i = 0; i <= steps; i++) {
+          const tx = SX(-1.6 + (i / steps) * 2.5);
+          const ty = Y(fy + (i / steps) * 2.85);
+          if (i === 0) ctx.moveTo(tx, ty);
+          else { ctx.lineTo(tx, Y(fy + ((i - 1) / steps) * 2.85)); ctx.lineTo(tx, ty); }
+        }
         ctx.stroke();
       }
     }
-    // Roof slope in section
-    if (rt === "gable") {
-      fillPoly(ctx, [[sx - sw * 0.56, Y(eaveM)], [sx, Y(eaveM + 1.15)], [sx + sw * 0.56, Y(eaveM)]], "rgba(100,116,139,0.25)", "#1e293b", 1.4);
-    } else if (rt === "shed") {
-      fillPoly(ctx, [[sx - sw * 0.56, Y(eaveM)], [sx + sw * 0.56, Y(eaveM + 1.65)], [sx + sw * 0.56, Y(eaveM)]], "rgba(100,116,139,0.22)", "#1e293b", 1.4);
-    } else {
-      ctx.fillStyle = "rgba(100,116,139,0.25)";
-      ctx.fillRect(sx - sw * 0.50, Y(eaveM + 1.15), sw, Y(eaveM) - Y(eaveM + 1.15));
-      ctx.strokeRect(sx - sw * 0.50, Y(eaveM + 1.15), sw, Y(eaveM) - Y(eaveM + 1.15));
-    }
-    // Reference North setback diagonal dashed line (北側斜線 概念)
-    ctx.save();
-    ctx.setLineDash([4, 3]);
-    ctx.strokeStyle = "rgba(220, 38, 38, 0.55)";
-    ctx.lineWidth = 1.0;
-    ctx.beginPath(); ctx.moveTo(sx - sw * 0.72, Y(5.0)); ctx.lineTo(sx + sw * 0.58, Y(topM + 1.3)); ctx.stroke();
-    ctx.restore();
-    ctx.fillStyle = "#b91c1c"; ctx.font = "7.5px sans-serif"; ctx.textAlign = "left";
-    ctx.fillText("斜線検討", sx - sw * 0.72, Y(5.0) - 4);
 
-    // Level height lines right side (with anti-overlap spacing!)
+    // Authentic roof truss / rafters section!
+    if (rt === "gable") {
+      fillPoly(ctx, [[SX(-3.2), Y(eaveM)], [SX(0), Y(eaveM + 1.15)], [SX(3.2), Y(eaveM)]], "rgba(100,116,139,0.22)", "#0f172a", 1.4);
+      // King post & purlins (小屋束・棟木)
+      ctx.strokeStyle = "#92400e"; ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(SX(0), Y(eaveM)); ctx.lineTo(SX(0), Y(eaveM + 1.15));
+      ctx.moveTo(SX(-1.5), Y(eaveM)); ctx.lineTo(SX(-1.5), Y(eaveM + 0.56));
+      ctx.moveTo(SX(1.5), Y(eaveM)); ctx.lineTo(SX(1.5), Y(eaveM + 0.56));
+      ctx.stroke();
+    } else if (rt === "shed") {
+      fillPoly(ctx, [[SX(-3.2), Y(eaveM)], [SX(3.2), Y(eaveM + 1.65)], [SX(3.2), Y(eaveM)]], "rgba(100,116,139,0.20)", "#0f172a", 1.4);
+      ctx.strokeStyle = "#92400e"; ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(SX(0), Y(eaveM)); ctx.lineTo(SX(0), Y(eaveM + 0.82));
+      ctx.moveTo(SX(1.8), Y(eaveM)); ctx.lineTo(SX(1.8), Y(eaveM + 1.28));
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = "rgba(100,116,139,0.24)";
+      ctx.fillRect(SX(-2.73), Y(eaveM + 1.24), sw, Y(eaveM) - Y(eaveM + 1.24));
+      ctx.strokeRect(SX(-2.73), Y(eaveM + 1.24), sw, Y(eaveM) - Y(eaveM + 1.24));
+      ctx.fillStyle = "#b98452"; ctx.fillRect(SX(-2.45), Y(eaveM + 0.22), 4.9 * szM, 2.5); // rooftop deck
+    }
+
+    // North setback law diagonal reference line (1:1.25)
+    ctx.save();
+    ctx.setLineDash([4, 3]); ctx.strokeStyle = "rgba(220,38,38,0.65)"; ctx.lineWidth = 1.0;
+    ctx.beginPath(); ctx.moveTo(SX(-3.8), Y(5.0)); ctx.lineTo(SX(3.2), Y(ridgeM + 1.3)); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = "#b91c1c"; ctx.font = "bold 6.5px sans-serif"; ctx.textAlign = "right";
+    ctx.fillText("北側斜線", SX(-2.95), Y(5.0) - 2);
+
+    // Full millimeter elevation chain right side (zero overlap!)
     const marks = [
-      [topM, `最高${topM.toFixed(1)}m`],
-      ...(floors >= 3 ? [[6.06, "3F FL"]] : []),
-      ...(floors >= 2 ? [[3.36, "2F FL"]] : []),
-      [0.55, "1F FL"],
-      [0.0, "基礎+380/GL"],
+      [ridgeM, `最高 ${(ridgeM * 1000).toFixed(0)}`],
+      [eaveM, `軒 ${(eaveM * 1000).toFixed(0)}`],
+      ...(floors >= 3 ? [[6.10, "3FL +6,100"]] : []),
+      ...(floors >= 2 ? [[3.40, "2FL +3,400"]] : []),
+      [0.55, "1FL +550"],
     ];
-    let lastLabelY = -999;
+    let lastY = -999;
     marks.forEach(([m, lbl]) => {
       const py = Y(m);
-      ctx.strokeStyle = "rgba(30, 64, 110, 0.3)"; ctx.lineWidth = 0.8;
-      ctx.beginPath(); ctx.moveTo(sx + sw * 0.50, py); ctx.lineTo(w - 14, py); ctx.stroke();
-      const ty = Math.max(py - 2, lastLabelY + 11);
-      lastLabelY = ty;
-      ctx.fillStyle = "#1e3a5f"; ctx.font = "bold 7.5px sans-serif"; ctx.textAlign = "right";
-      ctx.fillText(lbl, w - 14, ty);
+      ctx.strokeStyle = "rgba(30,64,110,0.3)"; ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(SX(2.73), py); ctx.lineTo(w - 10, py); ctx.stroke();
+      const ty = Math.max(py - 2, lastY + 9.5);
+      lastY = ty;
+      ctx.fillStyle = "#0f2d4a"; ctx.font = "bold 6.8px sans-serif"; ctx.textAlign = "right";
+      ctx.fillText(lbl, w - 10, ty);
     });
+    // Seat GL / foundation label neatly inside the ground strip below the thick GL line!
+    ctx.fillStyle = "#334155"; ctx.font = "bold 6.5px sans-serif"; ctx.textAlign = "right";
+    ctx.fillText("基礎天端+380 / GL±0", w - 10, glY + 9);
 
-    ctx.fillStyle = "#1e293b"; ctx.font = "bold 9.5px sans-serif"; ctx.textAlign = "center";
-    ctx.fillText("断面構造図（矩計概念）", sx, glY + 23);
+    ctx.fillStyle = "#0f172a"; ctx.font = "bold 9px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText("断面矩計図 (A-A'・mm)", sx, glY + 31);
 
-    // Top-left header label
-    ctx.fillStyle = "#1e293b"; ctx.font = "bold 10px sans-serif"; ctx.textAlign = "left";
-    ctx.fillText(`立面・断面図（階高 2,700mm / ${floors}F）`, 14, 21);
-    ctx.fillStyle = "#475569"; ctx.font = "8px sans-serif";
-    ctx.fillText(`ベタ基礎200・砕石150・UA=${diag ? diag.ua.toFixed(2) : "0.54"}`, 14, 33);
+    // Compact legend & title bar top
+    ctx.fillStyle = "#0f172a"; ctx.font = "bold 9.5px sans-serif"; ctx.textAlign = "left";
+    ctx.fillText(`立面・矩計断面図（${floors}F / 階高2,700・基礎200・砕石150）`, 11, 18);
+    ctx.fillStyle = "#475569"; ctx.font = "7.5px sans-serif";
+    ctx.fillStyle = insulCol;
+    ctx.fillRect(11, 22.5, 6.5, 6.5);
+    ctx.strokeStyle = "#475569"; ctx.lineWidth = 0.5;
+    ctx.strokeRect(11, 22.5, 6.5, 6.5);
+    ctx.fillStyle = "#475569";
+    ctx.fillText(`断熱:${insulItem.name} UA=${diag ? diag.ua.toFixed(2) : "0.54"}  蹴上219/踏面250  ${plan.floorHeat !== "none" ? "●床暖 " : ""}${plan.vent === "type1" ? "━全熱換気 " : ""}${plan.seismic === "damper" ? "×制震" : ""}`, 21, 29);
   }
 
   window.BlueprintDrawer = { drawPerspective, drawFloorPlan, drawElevation };

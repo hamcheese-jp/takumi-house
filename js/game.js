@@ -455,15 +455,19 @@
 
     teleportFpv(spotId = "f1") {
       const fl = this.plan.floors || 2;
+      const isL = this.plan.shape === "l_shape" || this.plan.shape === "l_west";
+      const axCenter = this.plan.shape === "l_west" ? -2.5 * this.bp.M : 2.5 * this.bp.M;
       const roofY = this.bp.roofBaseY || (3.36 + (fl - 1) * 2.70);
       const spots = {
         porch: { x: -1.15, y: 1.85, z: 7.45, yaw: Math.PI - 0.14, pitch: 0.14 },
         f1:    { x: 0.55,  y: 1.96, z: 2.15, yaw: Math.PI - 0.34, pitch: -0.05 },
+        annex: { x: axCenter, y: 1.96, z: -2.42, yaw: Math.PI, pitch: -0.04 },
         f2:    { x: 0.35,  y: 4.86, z: -0.35, yaw: 0.62, pitch: -0.08 },
         f3:    { x: 1.1,   y: 7.56, z: 1.85, yaw: Math.PI - 0.15, pitch: -0.04 },
         roof:  { x: 1.5,   y: roofY + 1.65, z: 1.55, yaw: Math.PI - 0.35, pitch: -0.08 },
       };
       const sp = spots[spotId] || spots.f1;
+      if (spotId === "annex" && !isL) spotId = "f1";
       this.fpvSpot = spots[spotId] ? spotId : "f1";
       const f = this.engine.fpv;
       f.x = sp.x; f.y = sp.y; f.z = sp.z;
@@ -1689,8 +1693,11 @@
         eng.pushDraw({ pos: pw.pos, size: pw.size, tex: "soil_sub", uvTile: 1.2, spec: 0.01 });
       }
 
-      // Parking concrete pad + front road + curb
-      eng.pushDraw({ pos: [4.65, 0.012, 4.95], size: [2.5, 0.024, 2.7], tex: "concrete_dry", uvTile: 1.4, colorRgb: [0.92, 0.91, 0.88] });
+      // Parking concrete pad (adapts cleanly to single/wide carport inside fence & curb!) + front road + curb
+      const isWideCp = this.plan.carport === "wide";
+      const padX = isWideCp ? 4.95 : 4.55;
+      const padW = isWideCp ? 4.45 : 2.75;
+      eng.pushDraw({ pos: [padX, 0.012, 4.10], size: [padW, 0.024, 3.95], tex: "concrete_dry", uvTile: 1.4, colorRgb: [0.92, 0.91, 0.88] });
       eng.pushDraw({ pos: [0, -0.04, 8.6], size: [108, 0.12, 4.8], tex: "road", uvTile: 2.2, spec: 0.04 });
       eng.pushDraw({ pos: [0, 0.04, 6.22], size: [108, 0.12, 0.22], tex: "concrete_dry", uvTile: 1.5 });
       eng.pushDraw({ pos: [0, 0.025, 6.62], size: [108, 0.02, 0.12], tex: "white", colorRgb: [0.92, 0.92, 0.90] });
@@ -1775,7 +1782,8 @@
           eng.pushDraw({ pos: [tipX, tipY - drop, tipZ], size: [0.28, 0.28, 0.28], tex: "white", colorRgb: [0.22, 0.24, 0.28] });
         }
       } else if (this.viewMode !== "foundation" && this.viewMode !== "xray") {
-        const cx = 4.65, cz = 4.95;
+        const isWideCp = this.plan.carport === "wide";
+        const cx = isWideCp ? 4.05 : 4.55, cz = 4.25;
         eng.pushDraw({ pos: [cx, 0.42, cz], size: [1.55, 0.48, 2.75], tex: "white", colorRgb: [0.86, 0.89, 0.86], spec: 0.55 });
         eng.pushDraw({ pos: [cx, 0.86, cz - 0.15], size: [1.36, 0.44, 1.55], tex: "white", colorRgb: [0.90, 0.92, 0.90], spec: 0.55 });
         for (const [wx, wz] of [[cx - 0.72, cz - 0.88], [cx + 0.72, cz - 0.88], [cx - 0.72, cz + 0.88], [cx + 0.72, cz + 0.88]]) {
@@ -1912,8 +1920,12 @@
           const sx = Math.sin(f.yaw), sz = Math.cos(f.yaw);
           const rx = -sz, rz = sx; // right vector = forward x up
           const outside = this.fpvSpot === "porch";
+          const isL = this.plan.shape === "l_shape" || this.plan.shape === "l_west";
+          const ax0 = (this.plan.shape === "l_west" ? -4 : 1) * this.bp.M + 0.35;
+          const ax1 = (this.plan.shape === "l_west" ? -1 : 4) * this.bp.M - 0.35;
+          const inAnnexBand = isL && f.x >= ax0 && f.x <= ax1;
           const limX = outside ? 6.4 : 3.25;
-          const minZ = outside ? -4.2 : -2.25;
+          const minZ = outside ? -4.2 : (inAnnexBand ? -4.15 : -2.25);
           const maxZ = outside ? 7.8 : (this.fpvSpot === "f1" ? 4.4 : 2.35);
           f.x = M3.clamp(f.x + (sx * nf + rx * ns) * speed, -limX, limX);
           f.z = M3.clamp(f.z + (sz * nf + rz * ns) * speed, minZ, maxZ);

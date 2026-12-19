@@ -1427,20 +1427,37 @@
         });
       }
 
-      // Cream gypsum drywall liners & interior partition walls
+      // Cream gypsum drywall liners & interior partition walls (with real room doorways & north window cutouts!)
       const drywallDefs = [
-        { pos: [0, 1.85, -HD + 0.04], size: [HW * 2 - 0.2, 2.52, 0.03], layer: "f1_int", label: "1F 北面 内装ボード" },
+        // 1F North wall drywall split cleanly around bathroom window (-3.45M..-2.55M) & kitchen window (0.6M..2.6M)
+        { pos: [0, 1.09, -HD + 0.04], size: [HW * 2 - 0.2, 1.12, 0.03], layer: "f1_int", label: "1F 北面 内装ボード（下部）" },
+        { pos: [0, 2.81, -HD + 0.04], size: [HW * 2 - 0.2, 0.62, 0.03], layer: "f1_int", label: "1F 北面 内装ボード（上部）" },
+        { pos: [-3.72 * M, 2.08, -HD + 0.04], size: [0.46 * M, 0.88, 0.03], layer: "f1_int", label: "1F 北面 内装ボード" },
+        { pos: [-0.97 * M, 2.08, -HD + 0.04], size: [3.14 * M, 0.88, 0.03], layer: "f1_int", label: "1F 北面 内装ボード" },
+        { pos: [3.28 * M, 2.08, -HD + 0.04], size: [1.34 * M, 0.88, 0.03], layer: "f1_int", label: "1F 北面 内装ボード" },
         { pos: [-HW + 0.04, 1.85, 0], size: [0.03, 2.52, HD * 2 - 0.2], layer: "f1_int", label: "1F 西面 内装ボード" },
-        // Interior partitions separating bath / wash / toilet / genkan
-        { pos: [-2 * M, 1.85, -2 * M], size: [0.09, 2.52, 2 * M], layer: "f1_int", label: "浴室 間仕切り壁" },
-        { pos: [-2 * M, 1.85, 0], size: [0.09, 2.52, 1.8 * M], layer: "f1_int", label: "洗面・トイレ 間仕切り壁" },
-        { pos: [-3 * M, 1.85, -1 * M], size: [2 * M, 2.52, 0.09], layer: "f1_int", label: "浴室/トイレ 間仕切り" },
-        { pos: [-3 * M, 1.85, 0], size: [2 * M, 2.52, 0.09], layer: "f1_int", label: "トイレ/洗面 間仕切り" },
-        { pos: [-3 * M, 1.85, 1 * M], size: [2 * M, 2.52, 0.09], layer: "f1_int", label: "玄関/洗面 間仕切り" },
-        // 2F interior walls
-        { pos: [0, 4.62, -HD + 0.04], size: [HW * 2 - 0.2, 2.42, 0.03], layer: "f2_int", label: "2F 北面 内装ボード" },
-        { pos: [-2 * M, 4.62, 0.6 * M], size: [0.09, 2.42, 4.2 * M], layer: "f2_int", label: "2F 洋室 間仕切り壁" },
-        { pos: [1.6 * M, 4.62, -1 * M], size: [4.2 * M, 2.42, 0.09], layer: "f2_int", label: "主寝室/書斎 間仕切り壁" },
+        // Interior partitions separating bath / wash / toilet / genkan WITH real door openings!
+        { pos: [-2 * M, 1.85, -2.0 * M], size: [0.09, 2.52, 2.0 * M], layer: "f1_int", label: "浴室 間仕切り壁" },
+        { pos: [-2 * M, 1.85, -0.45 * M], size: [0.09, 2.52, 1.0 * M], layer: "f1_int", label: "洗面・トイレ 間仕切り壁" },
+        { pos: [-2 * M, 2.68, 0.48 * M], size: [0.09, 0.86, 0.90 * M], layer: "f1_int", label: "洗面入口 垂れ壁" },
+        { pos: [-3.62 * M, 1.85, -1.0 * M], size: [0.76 * M, 2.52, 0.09], layer: "f1_int", label: "浴室/トイレ 間仕切り" },
+        { pos: [-2.22 * M, 1.85, -1.0 * M], size: [0.44 * M, 2.52, 0.09], layer: "f1_int", label: "浴室入口 袖壁" },
+        { pos: [-2.84 * M, 2.68, -1.0 * M], size: [0.80 * M, 0.86, 0.09], layer: "f1_int", label: "浴室入口 垂れ壁" },
+        { pos: [-3.0 * M, 1.85, 0], size: [2.0 * M, 2.52, 0.09], layer: "f1_int", label: "トイレ/洗面 間仕切り" },
+        { pos: [-3.62 * M, 1.85, 1.0 * M], size: [0.76 * M, 2.52, 0.09], layer: "f1_int", label: "玄関/洗面 間仕切り" },
+        { pos: [-2.22 * M, 1.85, 1.0 * M], size: [0.44 * M, 2.52, 0.09], layer: "f1_int", label: "玄関ホール 袖壁" },
+        { pos: [-2.84 * M, 2.68, 1.0 * M], size: [0.80 * M, 0.86, 0.09], layer: "f1_int", label: "玄関ホール 垂れ壁" },
+        // 2F North wall drywall split cleanly around study window (0.5M..2.6M)
+        { pos: [0, 3.86, -HD + 0.04], size: [HW * 2 - 0.2, 0.96, 0.03], layer: "f2_int", label: "2F 北面 内装ボード（下部）" },
+        { pos: [0, 5.64, -HD + 0.04], size: [HW * 2 - 0.2, 0.44, 0.03], layer: "f2_int", label: "2F 北面 内装ボード（上部）" },
+        { pos: [-1.72 * M, 4.88, -HD + 0.04], size: [4.44 * M, 1.12, 0.03], layer: "f2_int", label: "2F 北面 内装ボード" },
+        { pos: [3.28 * M, 4.88, -HD + 0.04], size: [1.34 * M, 1.12, 0.03], layer: "f2_int", label: "2F 北面 内装ボード" },
+        // 2F interior walls WITH real doorway openings!
+        { pos: [-2 * M, 4.62, 1.45 * M], size: [0.09, 2.42, 2.45 * M], layer: "f2_int", label: "2F 洋室 間仕切り壁" },
+        { pos: [-2 * M, 4.62, -1.35 * M], size: [0.09, 2.42, 0.55 * M], layer: "f2_int", label: "2F 洋室 間仕切り壁（北）" },
+        { pos: [-2 * M, 5.45, -0.45 * M], size: [0.09, 0.76, 1.10 * M], layer: "f2_int", label: "2F 洋室入口 垂れ壁" },
+        { pos: [2.15 * M, 4.62, -1 * M], size: [3.35 * M, 2.42, 0.09], layer: "f2_int", label: "主寝室/書斎 間仕切り壁" },
+        { pos: [-0.08 * M, 5.45, -1 * M], size: [1.10 * M, 0.76, 0.09], layer: "f2_int", label: "書斎入口 垂れ壁" },
       ];
       for (const dw of drywallDefs) {
         addPart(s, 2, {

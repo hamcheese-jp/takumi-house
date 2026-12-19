@@ -201,8 +201,11 @@
       for (const fy of [7.05, 8.31]) {
         pushPart(9, 1, { pos: [0.65 * M, fy, HD + 0.095], size: [3.74 * M, 0.06, 0.11], color: "#2d3035", styleKey: "sash", layer: "f3_wall", label: "3F サッシ枠", groupId: "op_3f_south" });
       }
-      // 3F Flooring + Sky Lounge Sofa + Staircase 2F→3F + warm ceiling lamp
-      pushPart(12, 0, { pos: [0, y3Fin - 0.008, 0], size: [HW * 2 - 0.1, 0.02, HD * 2 - 0.1], tex: "floor_oak", styleKey: "floor", layer: "f3_int", label: "3F 無垢フローリング", groupId: "f3_fin_floor" });
+      // 3F Flooring WITH stairwell cutout (x: -2M..-1M, z: -2M..+1M) so 2F->3F stairs open cleanly!
+      pushPart(12, 0, { pos: [1.5 * M, y3Fin - 0.008, 0], size: [5 * M - 0.06, 0.02, HD * 2 - 0.1], tex: "floor_oak", styleKey: "floor", layer: "f3_int", label: "3F 無垢フローリング（東）", groupId: "f3_fin_floor" });
+      pushPart(12, 0, { pos: [-3.0 * M, y3Fin - 0.008, 0], size: [2 * M - 0.06, 0.02, HD * 2 - 0.1], tex: "floor_oak", styleKey: "floor", layer: "f3_int", label: "3F 無垢フローリング（西）", groupId: "f3_fin_floor" });
+      pushPart(12, 0, { pos: [-1.5 * M, y3Fin - 0.008, -2.5 * M], size: [M, 0.02, M - 0.05], tex: "floor_oak", styleKey: "floor", layer: "f3_int", label: "3F 階段ホール床（北）", groupId: "f3_fin_floor" });
+      pushPart(12, 0, { pos: [-1.5 * M, y3Fin - 0.008, 2.0 * M], size: [M, 0.02, 2 * M - 0.05], tex: "floor_oak", styleKey: "floor", layer: "f3_int", label: "3F 階段ホール床（南）", groupId: "f3_fin_floor" });
       for (let i = 0; i < 12; i++) {
         const ty = 3.40 + ((i + 1) / 12) * FLOOR_H;
         const tz = 1.05 * M - (i / 11) * (2.85 * M);
@@ -358,53 +361,172 @@
       pushPart(6, 3, { pos: [acx, 0.45, acz], size: [aw - 0.14, 0.08, ad - 0.14], tex: "insulation_floor", layer: "f1_frame", label: "L字 床下断熱材" });
       pushPart(6, 4, { pos: [acx, 0.522, acz], size: [aw, 0.024, ad], tex: "wood_osb", layer: "f1_frame", label: "L字 1F剛床合板" });
 
-      // Stage 8–13: Stack annex stories matching plan.floors!
+      // Stage 8–13: Stack annex stories matching plan.floors, AND carve real doorway openings into mother-house north wall!
+      const openX0 = ax0 + 0.34, openX1 = ax1 - 0.34; // ~2.05m wide open portal between main house & wing!
+      const openCX = (openX0 + openX1) * 0.5, openW = openX1 - openX0;
+
+      // Helper: split any solid north-wall panel (OSB / wrap / siding / drywall / insul) cleanly around [openX0, openX1]
+      const carveNorthWallForAnnex = () => {
+        const toAdd = [];
+        const removeIds = new Set();
+        for (const p of bp.parts) {
+          if (p.shape !== "box" || p.size[2] > 0.25) continue;
+          const isNorthPlane = Math.abs(p.pos[2] - (-HD)) < 0.18;
+          if (!isNorthPlane) continue;
+          const px0 = p.pos[0] - p.size[0] * 0.5;
+          const px1 = p.pos[0] + p.size[0] * 0.5;
+          const py0 = p.pos[1] - p.size[1] * 0.5;
+          const py1 = p.pos[1] + p.size[1] * 0.5;
+          // Remove north windows that would float inside the interior doorway opening!
+          if (px1 <= openX0 + 0.02 || px0 >= openX1 - 0.02) continue;
+          const floorBase = py1 <= 3.55 ? 0.55 : (py1 <= 6.25 ? 3.40 : 6.10);
+          const headY = floorBase + 2.15;
+          if (py0 >= headY) continue; // already above lintel
+          if (p.alpha < 0.99 || p.styleKey === "sash" || p.label.includes("窓")) {
+            removeIds.add(p.id);
+            continue;
+          }
+          // Carve left piece, right piece, and header lintel piece above doorway!
+          removeIds.add(p.id);
+          const makePiece = (x0, x1, y0, y1) => {
+            if (x1 - x0 < 0.04 || y1 - y0 < 0.04) return;
+            toAdd.push({
+              ...p,
+              pos: [(x0 + x1) * 0.5, (y0 + y1) * 0.5, p.pos[2]],
+              size: [x1 - x0, y1 - y0, p.size[2]],
+            });
+          };
+          makePiece(px0, Math.min(px1, openX0), py0, py1); // left of doorway
+          makePiece(Math.max(px0, openX1), px1, py0, py1); // right of doorway
+          makePiece(Math.max(px0, openX0), Math.min(px1, openX1), headY, py1); // header lintel above doorway
+        }
+        if (removeIds.size > 0) {
+          removePartIf((p) => removeIds.has(p.id));
+          for (const np of toAdd) {
+            pushPart(np.stageIndex, np.subIdx, np);
+          }
+        }
+      };
+      carveNorthWallForAnnex();
+
+      // Relocate kitchen back cupboard, fridge & AC off the L-shape annex doorway so the room opens wide to the LDK!
+      if (plan.shape === "l_shape") {
+        removePartIf((p) => p.groupId === "f1_cupboard" || (p.groupId === "f1_ac_curtain" && p.pos[2] < -1.0));
+        // Compact back counter + appliances + fridge neatly west of openX0 (x: -0.95..1.10m)
+        pushPart(12, 2, { pos: [-0.30 * M, 0.98, -2.62 * M], size: [1.08, 0.84, 0.48], tex: "wood_dark", color: "#5c5752", layer: "f1_int", label: "背面カップボード", groupId: "f1_cupboard" });
+        pushPart(12, 2, { pos: [-0.30 * M, 1.42, -2.62 * M], size: [1.10, 0.04, 0.52], color: "#eeece6", spec: 0.42, layer: "f1_int", label: "カップボード天板", groupId: "f1_cupboard" });
+        pushPart(12, 2, { pos: [-0.52 * M, 1.62, -2.62 * M], size: [0.42, 0.34, 0.34], color: "#2d3035", spec: 0.4, layer: "f1_int", label: "オーブンレンジ", groupId: "f1_cupboard" });
+        pushPart(12, 2, { pos: [0.02 * M, 1.56, -2.62 * M], size: [0.22, 0.24, 0.22], color: "#c44d35", spec: 0.4, layer: "f1_int", label: "エスプレッソマシン", groupId: "f1_cupboard" });
+        pushPart(12, 2, { pos: [0.68 * M, 1.48, -2.52 * M], size: [0.74, 1.84, 0.64], color: "#d8dee4", spec: 0.55, layer: "f1_int", label: "フレンチドア冷蔵庫", groupId: "f1_cupboard" });
+        pushPart(12, 2, { pos: [0.68 * M, 1.72, -2.19 * M], size: [0.015, 0.95, 0.02], color: "#78808a", layer: "f1_int", label: "冷蔵庫目地", groupId: "f1_cupboard" });
+        pushPart(12, 2, { pos: [-0.15 * M, 2.75, -HD + 0.20], size: [0.84, 0.26, 0.22], color: "#f6f7f8", spec: 0.35, layer: "f1_int", label: "エアコン室内機", groupId: "f1_ac_curtain" });
+      }
+
       for (let f = 1; f <= floors; f++) {
         const y0 = f === 1 ? 0.51 : (f === 2 ? 3.36 : 6.06);
-        const y1 = y0 + FLOOR_H;
+        const yFin = y0 + 0.04;
+        const y1 = f === 1 ? 3.36 : (f === 2 ? 6.06 : 8.76);
+        const h = y1 - y0;
+        const ym = (y0 + y1) * 0.5;
         const lFrame = f === 1 ? "f1_frame" : (f === 2 ? "f2_frame" : "f3_frame");
         const lWall = f === 1 ? "f1_wall" : (f === 2 ? "f2_wall" : "f3_wall");
         const lInt = f === 1 ? "f1_int" : (f === 2 ? "f2_int" : "f3_int");
         const stPostSub = f === 1 ? 0 : 3;
 
-        pushPart(7, stPostSub, { pos: [ax0, (y0 + y1) * 0.5, az0], size: [0.11, FLOOR_H, 0.11], tex: "wood_hinoki", layer: lFrame, label: `L字 ${f}F柱`, groupId: `l_p_${f}` });
-        pushPart(7, stPostSub, { pos: [ax1, (y0 + y1) * 0.5, az0], size: [0.11, FLOOR_H, 0.11], tex: "wood_hinoki", layer: lFrame, label: `L字 ${f}F柱`, groupId: `l_p_${f}` });
-        // North/West/East walls (with north accent window!)
-        pushPart(9, 0, { pos: [acx, (y0 + y1) * 0.5, az0 - 0.08], size: [aw + 0.12, FLOOR_H, 0.045], tex: "wood_osb", layer: lWall, label: `L字 ${f}F合板`, groupId: `l_w_osb_${f}`, hiddenBySub: { stageIndex: 9, subIdx: 2 } });
-        pushPart(10, 1, { pos: [acx, (y0 + y1) * 0.5, az0 - 0.09], size: [aw + 0.16, FLOOR_H, 0.045], tex: "siding_shikkui", styleKey: "siding", layer: lWall, label: `L字 ${f}F外壁`, groupId: `l_w_sid_${f}` });
-        pushPart(10, 1, { pos: [ax0 - 0.09, (y0 + y1) * 0.5, acz], size: [0.045, FLOOR_H, ad + 0.08], tex: "siding_shikkui", styleKey: "siding", layer: lWall, label: `L字 ${f}F外壁`, groupId: `l_w_sid_${f}` });
-        pushPart(10, 1, { pos: [ax1 + 0.09, (y0 + y1) * 0.5, acz], size: [0.045, FLOOR_H, ad + 0.08], tex: "siding_shikkui", styleKey: "siding", layer: lWall, label: `L字 ${f}F外壁`, groupId: `l_w_sid_${f}` });
-        pushPart(9, 1, { pos: [acx, y0 + 1.45, az0 - 0.12], size: [1.35, 1.05, 0.06], color: "#9dc8e2", alpha: 0.42, spec: 0.85, layer: lWall, label: `L字 ${f}F北窓`, emissiveNight: [0.6, 0.45, 0.22], noShadow: true });
-        pushPart(12, 0, { pos: [acx, y0 + 0.04, acz], size: [aw - 0.08, 0.025, ad - 0.08], tex: f === 1 ? "tatami" : "floor_oak", styleKey: f === 1 ? null : "floor", layer: lInt, label: `L字 ${f}F床仕上げ` });
+        pushPart(7, stPostSub, { pos: [ax0, ym, az0], size: [0.11, h, 0.11], tex: "wood_hinoki", layer: lFrame, label: `L字 ${f}F柱`, groupId: `l_p_${f}` });
+        pushPart(7, stPostSub, { pos: [ax1, ym, az0], size: [0.11, h, 0.11], tex: "wood_hinoki", layer: lFrame, label: `L字 ${f}F柱`, groupId: `l_p_${f}` });
+        // Crisp wooden doorway casing frame connecting main house <-> annex wing!
+        pushPart(12, 0, { pos: [openX0, yFin + 1.07, -HD], size: [0.07, 2.15, 0.24], tex: "wood_cedar", layer: lInt, label: `L字 ${f}F開口枠（左）`, groupId: `l_door_${f}` });
+        pushPart(12, 0, { pos: [openX1, yFin + 1.07, -HD], size: [0.07, 2.15, 0.24], tex: "wood_cedar", layer: lInt, label: `L字 ${f}F開口枠（右）`, groupId: `l_door_${f}` });
+        pushPart(12, 0, { pos: [openCX, yFin + 2.15, -HD], size: [openW + 0.12, 0.08, 0.26], tex: "wood_cedar", layer: lInt, label: `L字 ${f}F鴨居`, groupId: `l_door_${f}` });
+
+        // Annex north window bounds (real cut-through opening in OSB, siding AND drywall!)
+        const winW = 1.35, winH = 1.05;
+        const winX0 = acx - winW * 0.5, winX1 = acx + winW * 0.5;
+        const winY0 = y0 + 0.925, winY1 = winY0 + winH;
+        const sideW = (aw - winW) * 0.5;
+        const nWallPieces = [
+          { x0: ax0 - 0.08, x1: ax1 + 0.08, y0, y1: winY0 },
+          { x0: ax0 - 0.08, x1: ax1 + 0.08, y0: winY1, y1 },
+          { x0: ax0 - 0.08, x1: winX0, y0: winY0, y1: winY1 },
+          { x0: winX1, x1: ax1 + 0.08, y0: winY0, y1: winY1 },
+        ];
+        for (const np of nWallPieces) {
+          const pw = np.x1 - np.x0, ph = np.y1 - np.y0;
+          const px = (np.x0 + np.x1) * 0.5, py = (np.y0 + np.y1) * 0.5;
+          pushPart(9, 0, { pos: [px, py, az0 - 0.08], size: [pw, ph, 0.045], tex: "wood_osb", layer: lWall, label: `L字 ${f}F合板`, groupId: `l_w_osb_${f}`, hiddenBySub: { stageIndex: 9, subIdx: 2 } });
+          pushPart(10, 1, { pos: [px, py, az0 - 0.09], size: [pw, ph, 0.045], tex: "siding_shikkui", styleKey: "siding", layer: lWall, label: `L字 ${f}F外壁`, groupId: `l_w_sid_${f}` });
+        }
+        // West/East full-height exterior walls (zero sky gap!)
+        pushPart(10, 1, { pos: [ax0 - 0.09, ym, acz], size: [0.045, h, ad + 0.08], tex: "siding_shikkui", styleKey: "siding", layer: lWall, label: `L字 ${f}F外壁`, groupId: `l_w_sid_${f}` });
+        pushPart(10, 1, { pos: [ax1 + 0.09, ym, acz], size: [0.045, h, ad + 0.08], tex: "siding_shikkui", styleKey: "siding", layer: lWall, label: `L字 ${f}F外壁`, groupId: `l_w_sid_${f}` });
+        // Interior gypsum drywall panels sealed floor-to-ceiling on West, East, and around North window!
+        pushPart(11, 2, { pos: [ax0 + 0.03, ym, acz], size: [0.03, h - 0.04, ad - 0.06], tex: "drywall", styleKey: "wall", layer: lInt, label: `L字 ${f}F内壁（西）` });
+        pushPart(11, 2, { pos: [ax1 - 0.03, ym, acz], size: [0.03, h - 0.04, ad - 0.06], tex: "drywall", styleKey: "wall", layer: lInt, label: `L字 ${f}F内壁（東）` });
+        pushPart(11, 2, { pos: [acx, (y0 + winY0) * 0.5, az0 + 0.03], size: [aw - 0.06, winY0 - y0, 0.03], tex: "drywall", styleKey: "wall", layer: lInt, label: `L字 ${f}F北内壁（下）` });
+        pushPart(11, 2, { pos: [acx, (winY1 + y1) * 0.5, az0 + 0.03], size: [aw - 0.06, y1 - winY1, 0.03], tex: "drywall", styleKey: "wall", layer: lInt, label: `L字 ${f}F北内壁（上）` });
+        pushPart(11, 2, { pos: [ax0 + sideW * 0.5, (winY0 + winY1) * 0.5, az0 + 0.03], size: [sideW - 0.02, winH, 0.03], tex: "drywall", styleKey: "wall", layer: lInt, label: `L字 ${f}F北内壁（左）` });
+        pushPart(11, 2, { pos: [ax1 - sideW * 0.5, (winY0 + winY1) * 0.5, az0 + 0.03], size: [sideW - 0.02, winH, 0.03], tex: "drywall", styleKey: "wall", layer: lInt, label: `L字 ${f}F北内壁（右）` });
+        // Transparent glass window + 4 crisp sash bars
+        pushPart(9, 1, { pos: [acx, (winY0 + winY1) * 0.5, az0 - 0.04], size: [winW, winH, 0.024], color: "#9dc8e2", alpha: 0.36, spec: 0.85, layer: lWall, label: `L字 ${f}F北窓`, emissiveNight: [0.6, 0.45, 0.22], noShadow: true });
+        pushPart(9, 1, { pos: [acx, winY0, az0 - 0.04], size: [winW + 0.08, 0.055, 0.14], color: "#2d3035", styleKey: "sash", layer: lWall, label: `L字 ${f}Fサッシ枠` });
+        pushPart(9, 1, { pos: [acx, winY1, az0 - 0.04], size: [winW + 0.08, 0.055, 0.14], color: "#2d3035", styleKey: "sash", layer: lWall, label: `L字 ${f}Fサッシ枠` });
+        pushPart(9, 1, { pos: [winX0, (winY0 + winY1) * 0.5, az0 - 0.04], size: [0.055, winH, 0.14], color: "#2d3035", styleKey: "sash", layer: lWall, label: `L字 ${f}Fサッシ枠` });
+        pushPart(9, 1, { pos: [winX1, (winY0 + winY1) * 0.5, az0 - 0.04], size: [0.055, winH, 0.14], color: "#2d3035", styleKey: "sash", layer: lWall, label: `L字 ${f}Fサッシ枠` });
+        // Floor + finished ceiling liner + interior room ceiling light + cozy furniture per floor!
+        pushPart(12, 0, { pos: [acx, yFin, acz], size: [aw - 0.06, 0.025, ad - 0.06], tex: f === 1 ? "tatami" : "floor_oak", styleKey: f === 1 ? null : "floor", layer: lInt, label: `L字 ${f}F床仕上げ` });
+        pushPart(11, 2, { pos: [acx, y1 - 0.03, acz], size: [aw - 0.06, 0.03, ad - 0.04], tex: "drywall", styleKey: "wall", layer: lInt, label: `L字 ${f}F天井ボード` });
+        pushPart(12, 3, { shape: "cylinder", pos: [acx, y1 - 0.10, acz], size: [0.36, 0.08, 0.36], color: "#fff3cc", isLight: true, emissiveDay: [0.22, 0.18, 0.06], emissiveNight: [1.0, 0.80, 0.42], layer: lInt, label: `L字 ${f}F照明`, groupId: `l_room_${f}` });
+        if (f === 1) {
+          pushPart(12, 3, { pos: [acx, yFin + 0.30, acz], size: [0.95, 0.06, 0.72], tex: "wood_dark", layer: lInt, label: "和室 ロー座卓", groupId: `l_room_${f}` });
+          for (const zx of [-0.78, 0.78]) {
+            pushPart(12, 3, { pos: [acx + zx, yFin + 0.06, acz], size: [0.42, 0.08, 0.42], color: "#6c807c", styleKey: "decor", stylePart: "sofa", layer: lInt, label: "和モダン座布団", groupId: `l_room_${f}` });
+          }
+        } else {
+          pushPart(12, 3, { pos: [acx, yFin + 0.72, az0 + 0.38], size: [1.25, 0.06, 0.55], tex: "wood_cedar", layer: lInt, label: `袖 ${f}Fカウンターデスク`, groupId: `l_room_${f}` });
+          pushPart(12, 3, { pos: [acx, yFin + 0.42, az0 + 0.92], size: [0.42, 0.42, 0.42], color: "#5e726e", styleKey: "decor", stylePart: "sofa", layer: lInt, label: `袖 ${f}Fチェア`, groupId: `l_room_${f}` });
+        }
       }
       // Flat waterproof annex roof with dark coping!
       pushPart(10, 0, { pos: [acx, roofBaseY + 0.12, acz], size: [aw + 0.35, 0.16, ad + 0.35], color: "#32363c", styleKey: "roof", stylePart: "cap", layer: "roof", label: "L字袖 陸屋根防水・笠木", groupId: "l_roof_cap" });
-      // Shift North privacy fence cleanly back to clear annex!
+      // Shift North privacy fence cleanly back to clear annex & extend side fences to meet it!
       for (const p of bp.parts) {
         if (p.label === "北側 木製フェンス") {
-          p.pos = [0, 0.72, -5.85];
+          p.pos = [p.pos[0], 0.72, -5.85];
+        } else if (p.label === "東側 木製フェンス") {
+          p.pos = [p.pos[0], 0.72, -0.72];
+          p.size = [0.09, 1.44, 10.26];
+        } else if (p.label === "西側 木製フェンス") {
+          p.pos = [p.pos[0], 0.72, -2.12];
+          p.size = [0.09, 1.44, 7.46];
         }
       }
     }
 
     // -----------------------------------------------------------------
     // 4. CARPORT: none | single (片持ち1台) | wide (2台ワイドSC木調天井!)
+    //    Strictly seated INSIDE yard fence & behind street curb (z < 6.22)!
     // -----------------------------------------------------------------
     if (plan.carport === "single" || plan.carport === "wide") {
       const isWide = plan.carport === "wide";
-      const cpX = isWide ? 5.25 : 4.70;
-      const cpZ = 4.80;
-      const cpW = isWide ? 4.45 : 2.65;
-      const cpD = 4.25;
+      const cpX = isWide ? 4.95 : 4.55;
+      const cpZ = 4.10;
+      const cpW = isWide ? 4.25 : 2.60;
+      const cpD = 3.85;
       const cpH = 2.48;
 
       if (isWide) {
-        // Move symbol maple tree cleanly to West-Front garden so wide 2-carport is unobstructed!
+        // Move symbol maple tree cleanly to West-Front garden AND widen east/north fences so carport sits 100% INSIDE the lot fence!
         for (const p of bp.parts) {
           if (p.label && p.label.startsWith("シンボルツリー")) {
             const dx = (-HW - 1.45) - (HW + 1.35);
             const dz = 1.4 - 1.85;
             p.pos = [p.pos[0] + dx, p.pos[1], p.pos[2] + dz];
+          } else if (p.label === "東側 木製フェンス") {
+            p.pos = [7.55, p.pos[1], p.pos[2]];
+          } else if (p.label === "北側 木製フェンス") {
+            p.pos = [0.68, p.pos[1], p.pos[2]];
+            p.size = [13.76, p.size[1], p.size[2]];
           }
         }
       }
@@ -460,14 +582,17 @@
       }
     }
     if (plan.seismic === "damper") {
-      // X-brace steel oil/rubber seismic dampers inside 1F shear corners!
-      const len = Math.hypot(1.8, 2.55);
-      const ang = Math.atan2(2.55, 1.8);
-      for (const [dx, dz, rotZ] of [[2.85 * M, -HD + 0.08, ang], [2.85 * M, -HD + 0.08, -ang], [-HW + 0.08, 1.85 * M, 0]]) {
+      // X-brace steel oil/rubber seismic dampers placed cleanly inside solid 1F shear bays (never across annex doorways!)
+      const len = Math.hypot(1.3, 2.55);
+      const ang = Math.atan2(2.55, 1.3);
+      const dampers = plan.shape === "l_shape"
+        ? [[HW - 0.08, -2.0 * M, ang, true], [HW - 0.08, -2.0 * M, -ang, true], [-HW + 0.08, 1.85 * M, ang, true]]
+        : [[3.3 * M, -HD + 0.08, ang, false], [3.3 * M, -HD + 0.08, -ang, false], [-HW + 0.08, 1.85 * M, ang, true]];
+      for (const [dx, dz, rot, isYZ] of dampers) {
         pushPart(7, 1, {
           pos: [dx, 1.84, dz],
-          size: rotZ === 0 ? [0.07, 0.09, len] : [len, 0.09, 0.07],
-          rot: rotZ === 0 ? [ang, 0, 0] : [0, 0, rotZ],
+          size: isYZ ? [0.07, 0.09, len] : [len, 0.09, 0.07],
+          rot: isYZ ? [rot, 0, 0] : [0, 0, rot],
           color: "#b91c1c", spec: 0.6, layer: "f1_frame", label: "制震オイルダンパー", groupId: "seismic_dampers",
         });
       }
