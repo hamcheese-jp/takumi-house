@@ -116,6 +116,14 @@
       });
 
       // Completion Certificate modal actions
+      this.$("btn-cert-street").addEventListener("click", () => {
+        this.closeComplete();
+        this.cb.onSetView("street");
+      });
+      this.$("btn-cert-town").addEventListener("click", () => {
+        this.closeComplete();
+        this.cb.onOpenTown();
+      });
       this.$("btn-cert-night").addEventListener("click", () => {
         this.closeComplete();
         this.cb.onSetView("full");
@@ -492,6 +500,26 @@
         await this._town.fetchTown();
         this.renderTownModal();
       });
+      // 3D House Tour Banner actions
+      this.$("btn-tour-back").addEventListener("click", () => this.cb.onExitTour());
+      this.$("btn-tour-night").addEventListener("click", () => this.cb.onToggleTourNight());
+      this.$("btn-tour-like").addEventListener("click", async () => {
+        if (!this._tourLotId || !this._town) return;
+        const likes = await this._town.likePlot(this._tourLotId);
+        if (likes !== null) this.$("btn-tour-like").textContent = `♥ ${likes}`;
+      });
+    }
+
+    showTourBanner(show, lotId, rec) {
+      const el = this.$("tour-banner");
+      if (!el) return;
+      el.classList.toggle("hidden", !show);
+      if (show && rec) {
+        this._tourLotId = lotId;
+        this.$("tour-title").textContent = `🏠 ${rec.title}（3D完成見学）`;
+        this.$("tour-sub").textContent = `施主：${rec.owner} ／ 区画 ${lotId} ／ ${rec.code || ""}`;
+        this.$("btn-tour-like").textContent = `♥ ${rec.likes || 0}`;
+      }
     }
 
     async openTownModal(town) {
@@ -533,7 +561,7 @@
       if (!rec) {
         card.innerHTML = `
           <div class="tlot-top">
-            <span class="tlot-id">📍 区画 ${lot.id}（空き地・${lot.tag}）</span>
+            <span class="tlot-id">📍 区画 ${lot.id}（${lot.shapeLabel}・${lot.tag}）</span>
             <span class="tlot-zone">${lot.zoneName} (${lot.covLimit}/${lot.farLimit})</span>
           </div>
           <div class="tlot-info">敷地 <b>${lot.lotM2}m²</b> ／ ${lot.roadDir} ／ 土地参考価格 <b>¥${lot.landPriceMan.toLocaleString("ja-JP")}万</b></div>
@@ -550,19 +578,27 @@
         card.innerHTML = `
           <div class="tlot-top">
             <span class="tlot-id">🏠 ${rec.title}（${lot.id}・${statusTxt}）</span>
-            <span class="tlot-zone">${lot.zoneShort}</span>
+            <span class="tlot-zone">${lot.shapeLabel}</span>
           </div>
           <div class="tlot-info">施主：<b>${rec.owner}</b> ／ 設計ID：<b>${rec.code || "—"}</b> ／ ♥ <b>${rec.likes || 0}</b></div>
           <div class="tlot-actions">
             <button id="btn-lot-like" class="btn-chip btn-chip-warm" type="button">♥ いいね</button>
-            ${rec.code ? `<button id="btn-lot-view" class="btn-chip btn-chip-indigo" type="button">📐 この設計を見る</button>` : ""}
-            <button id="btn-lot-build" class="btn-primary" type="button">この区画で建てる</button>
+            ${rec.code && rec.status === "done" ? `<button id="btn-lot-tour" class="btn-primary" type="button">🚶 3D見学</button>` : ""}
+            ${rec.code ? `<button id="btn-lot-view" class="btn-chip btn-chip-indigo" type="button">📐 図面</button>` : ""}
+            <button id="btn-lot-build" class="btn-chip" type="button">建てる</button>
           </div>
         `;
         card.querySelector("#btn-lot-like").addEventListener("click", async () => {
           await this._town.likePlot(lot.id);
           this.renderTownModal();
         });
+        const tBtn = card.querySelector("#btn-lot-tour");
+        if (tBtn) {
+          tBtn.addEventListener("click", () => {
+            this.$("town-modal").classList.add("hidden");
+            this.cb.onTourPlot(lot.id, rec);
+          });
+        }
         const vBtn = card.querySelector("#btn-lot-view");
         if (vBtn) {
           vBtn.addEventListener("click", () => {

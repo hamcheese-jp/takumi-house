@@ -190,6 +190,7 @@
         <div class="bar-group">
           <span class="bar-label">表示</span>
           <button class="view-btn active" data-view="full">全体</button>
+          <button class="view-btn" data-view="street">街なみ</button>
           <button class="view-btn" data-view="no_roof">屋根外し</button>
           <button class="view-btn hidden" id="btn-view-f3" data-view="f3">3F内装</button>
           <button class="view-btn" id="btn-view-f2" data-view="f2">2F内装</button>
@@ -414,7 +415,7 @@
     <div class="town-shell">
       <div class="town-head">
         <div>
-          <div class="modal-kicker">TAKUMI OPEN TOWN · 43区画</div>
+          <div class="modal-kicker">TAKUMI OPEN TOWN · 24個性区画</div>
           <h3 class="town-title">🏘 みんなの街（土地選び）</h3>
         </div>
         <div class="town-head-actions">
@@ -594,6 +595,19 @@
     </div>
   </div>
 
+  <!-- Floating Tour Banner when inspecting another player's finished 3D house -->
+  <div id="tour-banner" class="tour-banner hidden">
+    <div class="tour-info">
+      <div id="tour-title" class="tour-title">屋上テラスの家</div>
+      <div id="tour-sub" class="tour-sub">施主：葵アーキテクト（区画F2）</div>
+    </div>
+    <div class="tour-btns">
+      <button id="btn-tour-like" class="btn-chip btn-chip-warm" type="button">♥ いいね</button>
+      <button id="btn-tour-night" class="btn-chip" type="button">🌙 夜景</button>
+      <button id="btn-tour-back" class="btn-primary" type="button">← 街へ戻る</button>
+    </div>
+  </div>
+
   <!-- Final Inspection & Handover Certificate Modal -->
   <div id="complete-backdrop" class="modal-backdrop hidden">
     <div class="modal-card modal-cert">
@@ -603,7 +617,9 @@
       <div id="cert-grades" class="cert-grades"></div>
       <div id="cert-metrics" class="cert-metrics"></div>
       <div class="cert-actions">
-        <button id="btn-cert-night" class="btn-primary">夕暮れ・夜景で眺める</button>
+        <button id="btn-cert-street" class="btn-primary">🏘 街なみでみんなの家を見る</button>
+        <button id="btn-cert-town" class="btn-secondary">🗺 みんなの街マップ</button>
+        <button id="btn-cert-night" class="btn-secondary">夕暮れ・夜景で眺める</button>
         <button id="btn-cert-xray" class="btn-secondary">基礎・配筋を透視する</button>
         <button id="btn-cert-photo" class="btn-secondary">写真を保存 (PNG)</button>
         <button id="btn-cert-close" class="btn-chip">自由に鑑賞する</button>

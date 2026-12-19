@@ -14,6 +14,8 @@
       this.selectedLotId = (this.town && this.town.selectedLotId) || "C3";
       this.houseTitle = "マイホーム";
       this.inPlanning = false;
+      this.tourMode = false;
+      this._tourBackup = null;
       this.craneYaw = 0; // live 3D mobile crane boom swing
       this.craneDrop = 0.25; // live 3D cable extension
 
@@ -85,6 +87,12 @@
         onOpenTown: () => this.openTown(),
         onSelectLot: (lotId) => this.selectLotAndPlan(lotId),
         onInspectTownPlot: (lotId, rec) => this.inspectTownPlot(lotId, rec),
+        onTourPlot: (lotId, rec) => this.startTour(lotId, rec),
+        onExitTour: () => this.exitTour(),
+        onToggleTourNight: () => {
+          this.engine.timeOfDay = this.engine.timeOfDay > 0.65 ? 0.38 : 0.86;
+          this.refreshUI();
+        },
         onOpenPlanning: () => this.openPlanning(),
         onPlanChange: (patch, stylePatch) => this.applyPlanPreview(patch, stylePatch),
         onPlanApprove: (meta) => this.approvePlanAndStart(meta),
@@ -201,7 +209,7 @@
     }
 
     saveGame() {
-      if (this.inTitle) return;
+      if (this.inTitle || this.tourMode) return;
       try {
         this.cost = this.computeDiagnostics().totalDone;
         localStorage.setItem(SAVE_KEY, JSON.stringify({
@@ -343,6 +351,49 @@
       this.openPlanning();
     }
 
+    startTour(lotId, rec) {
+      if (!rec || !rec.code || !window.PLAN_META) return;
+      const decoded = window.PLAN_META.decodePlanCode(rec.code);
+      if (!decoded) return;
+      soundFX.unlock(); soundFX.play("stage_complete");
+      if (!this.tourMode) {
+        this._tourBackup = {
+          plan: { ...this.plan }, styles: { ...this.styles }, lotId: this.selectedLotId,
+          houseTitle: this.houseTitle, inTitle: this.inTitle, viewMode: this.viewMode,
+        };
+      }
+      this.tourMode = true;
+      this.inTitle = false;
+      this.inPlanning = false;
+      this.selectedLotId = lotId;
+      this.plan = { ...this.plan, ...decoded.plan };
+      this.styles = { ...this._defaultStyles(), ...decoded.styles };
+      this.bp = buildBlueprints(this.plan);
+      this.ui.bp = this.bp;
+      this.ui.hideTitle();
+      this.ui.$("hud").classList.add("hidden");
+      this.ui.showTourBanner(true, lotId, rec);
+      this.viewMode = "street";
+      this.engine.cam.tYaw = 0.62;
+      this.engine.cam.tPitch = 0.42;
+      this.engine.cam.tDist = 24.5;
+      this.engine.cam.tTarget = [0, this.plan.floors === 3 ? 3.5 : 2.2, 0.2];
+    }
+
+    exitTour() {
+      this.tourMode = false;
+      this.ui.showTourBanner(false);
+      if (this._tourBackup) {
+        const b = this._tourBackup;
+        this._tourBackup = null;
+        this.plan = b.plan; this.styles = b.styles; this.selectedLotId = b.lotId;
+        this.houseTitle = b.houseTitle; this.inTitle = b.inTitle; this.viewMode = b.viewMode;
+        this.bp = buildBlueprints(this.plan);
+        this.ui.bp = this.bp;
+      }
+      this.openTown();
+    }
+
     inspectTownPlot(lotId, rec) {
       if (!rec || !rec.code || !window.PLAN_META) return;
       const decoded = window.PLAN_META.decodePlanCode(rec.code);
@@ -459,7 +510,12 @@
       } else if (v === "f1") this.engine.cam.tTarget = [0, 1.35, 0];
       else if (v === "f2") this.engine.cam.tTarget = [0, 4.0, 0];
       else if (v === "f3") this.engine.cam.tTarget = [0, 6.7, 0];
-      else this.engine.cam.tTarget = [0, this.plan.floors === 3 ? 3.5 : 2.2, 0.2];
+      else if (v === "street") {
+        this.engine.cam.tYaw = 0.62;
+        this.engine.cam.tPitch = 0.46;
+        this.engine.cam.tDist = 36.5;
+        this.engine.cam.tTarget = [0, 2.2, 0.0];
+      } else this.engine.cam.tTarget = [0, this.plan.floors === 3 ? 3.5 : 2.2, 0.2];
       this.refreshUI();
     }
 
@@ -1025,7 +1081,7 @@
           const m = getPinchMetrics();
           if (m && this.pinchState) {
             const ratio = this.pinchState.dist / m.dist;
-            this.engine.cam.tDist = M3.clamp(this.engine.cam.tDist * ratio, 6.2, 34.0);
+            this.engine.cam.tDist = M3.clamp(this.engine.cam.tDist * ratio, 6.2, 54.0);
             const mdx = m.midX - this.pinchState.midX;
             const mdy = m.midY - this.pinchState.midY;
             const c = this.engine.cam;
@@ -1158,7 +1214,7 @@
       canvas.addEventListener("wheel", (e) => {
         e.preventDefault();
         const factor = e.deltaY > 0 ? 1.1 : 0.91;
-        this.engine.cam.tDist = M3.clamp(this.engine.cam.tDist * factor, 6.2, 34.0);
+        this.engine.cam.tDist = M3.clamp(this.engine.cam.tDist * factor, 6.2, 54.0);
       }, { passive: false });
 
       window.addEventListener("keydown", (e) => {
@@ -1418,7 +1474,7 @@
     _emitSolarPanels(eng) {
       const roofStyle = this.bp.getStyleItem(this.styles, "roof");
       if (!roofStyle.hasSolar || ["foundation","frame","f1","f2","f3","no_roof"].includes(this.viewMode)) return;
-      const roofBuilt = !this.inPlanning && this.bp.stages[10].substeps[0].partIds.some((id) => this.built.has(id));
+      const roofBuilt = !this.inPlanning && (this.tourMode || this.bp.stages[10].substeps[0].partIds.some((id) => this.built.has(id)));
       if (!roofBuilt) return;
       const rt = this.plan.roofType || "gable";
       const rBase = this.bp.roofBaseY || 6.06;
@@ -1458,7 +1514,7 @@
       const night = eng.getAtmosphere().night;
       const pitHW = bp.PIT_HW, pitHD = bp.PIT_HD;
 
-      const skirtH = 0.65, apronY = -skirtH * 0.5, ext = 24;
+      const skirtH = 0.65, apronY = -skirtH * 0.5, ext = 52;
       const ax = bp.annexBox;
       if (!ax) {
         for (const a of [
@@ -1498,10 +1554,10 @@
 
       // Parking concrete pad + front road + curb
       eng.pushDraw({ pos: [4.65, 0.012, 4.95], size: [2.5, 0.024, 2.7], tex: "concrete_dry", uvTile: 1.4, colorRgb: [0.92, 0.91, 0.88] });
-      eng.pushDraw({ pos: [0, -0.04, 8.6], size: [48, 0.12, 4.8], tex: "road", uvTile: 2.2, spec: 0.04 });
-      eng.pushDraw({ pos: [0, 0.04, 6.22], size: [48, 0.12, 0.22], tex: "concrete_dry", uvTile: 1.5 });
-      eng.pushDraw({ pos: [0, 0.025, 6.62], size: [48, 0.02, 0.12], tex: "white", colorRgb: [0.92, 0.92, 0.90] });
-      eng.pushDraw({ pos: [0, -0.35, 22], size: [48, 0.65, 22], tex: "grass", uvTile: 4.5, colorRgb: [0.86, 0.91, 0.82] });
+      eng.pushDraw({ pos: [0, -0.04, 8.6], size: [108, 0.12, 4.8], tex: "road", uvTile: 2.2, spec: 0.04 });
+      eng.pushDraw({ pos: [0, 0.04, 6.22], size: [108, 0.12, 0.22], tex: "concrete_dry", uvTile: 1.5 });
+      eng.pushDraw({ pos: [0, 0.025, 6.62], size: [108, 0.02, 0.12], tex: "white", colorRgb: [0.92, 0.92, 0.90] });
+      eng.pushDraw({ pos: [0, -0.35, 32], size: [108, 0.65, 42], tex: "grass", uvTile: 4.5, colorRgb: [0.86, 0.91, 0.82] });
 
       // Optional Architectural Grid Lines (通り芯 X1-X5 / Y1-Y4)
       if (this.showGrid) {
@@ -1538,7 +1594,7 @@
       }
 
       // Dynamic Construction Props vs Finished Parked Car
-      if (!this.allDone && this.stageIdx <= 12) {
+      if (!this.allDone && !this.tourMode && this.stageIdx <= 12) {
         eng.pushDraw({ pos: [6.0, 0.02, -0.5], size: [2.3, 0.03, 1.6], tex: "white", colorRgb: [0.22, 0.48, 0.78] });
         eng.pushDraw({ pos: [6.0, 0.22, -0.5], size: [2.0, 0.36, 0.9], tex: "wood_hinoki" });
         eng.pushDraw({ pos: [-5.1, 0.65, 5.2], size: [0.08, 1.3, 0.08], tex: "wood_dark" });
@@ -1595,7 +1651,7 @@
       }
 
       // Scaffolding adapts cleanly to 1F / 2F / 3F height and clears balcony!
-      if (this.showScaffolding && !this.inPlanning && !this.allDone && this.stageIdx >= 7 && this.stageIdx <= 12 && (this.viewMode === "full" || this.viewMode === "no_roof")) {
+      if (this.showScaffolding && !this.inPlanning && !this.tourMode && !this.allDone && this.stageIdx >= 7 && this.stageIdx <= 12 && (this.viewMode === "full" || this.viewMode === "no_roof")) {
         const sx = bp.HW + 1.32, sz = bp.HD + 1.34;
         const scH = this.plan.floors === 3 ? 10.1 : (this.plan.floors === 1 ? 4.8 : 7.4);
         for (const [px, pz] of [[-sx,-sz],[0,-sz],[sx,-sz],[-sx,sz],[0,sz],[sx,sz],[-sx,0],[sx,0]]) {
@@ -1608,6 +1664,95 @@
           eng.pushDraw({ pos: [-sx, hy, 0], size: [0.34, 0.055, sz * 2], tex: "white", colorRgb: [0.58, 0.63, 0.68], spec: 0.3 });
           eng.pushDraw({ pos: [sx, hy, 0], size: [0.34, 0.055, sz * 2], tex: "white", colorRgb: [0.58, 0.63, 0.68], spec: 0.3 });
         }
+      }
+
+      // Live 3D Neighbor Houses from "みんなの街" (visible during outdoor views, completion & tour!)
+      if (!this.inPlanning && this.town && (this.viewMode === "full" || this.viewMode === "street" || this.viewMode === "no_roof")) {
+        this._emitNeighborHouses(eng, night);
+      }
+    }
+
+    _hexToRgb01(hex) {
+      if (!hex || hex[0] !== "#" || hex.length !== 7) return [0.9, 0.88, 0.84];
+      return [
+        parseInt(hex.slice(1, 3), 16) / 255,
+        parseInt(hex.slice(3, 5), 16) / 255,
+        parseInt(hex.slice(5, 7), 16) / 255,
+      ];
+    }
+
+    _emitNeighborHouses(eng, night) {
+      const neighbors = this.town.getNeighborPlots(this.selectedLotId, 8);
+      for (const nb of neighbors) {
+        const x = nb.wx, z = nb.wz;
+        const pl = nb.decoded.plan;
+        const st = nb.decoded.styles;
+        const floors = pl.floors || 2;
+        const w = 6.2, d = 4.9, h = 0.45 + floors * 2.55;
+        const siding = this.bp.getStyleItem(st, "siding");
+        const roof = this.bp.getStyleItem(st, "roof");
+        const tree = this.bp.getStyleItem(st, "tree");
+        const wallRgb = this._hexToRgb01(siding.color);
+        const roofRgb = this._hexToRgb01(roof.color);
+        const isBuilding = nb.rec.status === "building";
+
+        // Grass pad / concrete lot apron
+        eng.pushDraw({ pos: [x, 0.01, z], size: [9.2, 0.04, 7.6], tex: "grass", uvTile: 2.0, colorRgb: [0.88, 0.94, 0.84] });
+        // Concrete foundation base
+        eng.pushDraw({ pos: [x, 0.22, z], size: [w + 0.16, 0.44, d + 0.16], tex: "concrete_dry", uvTile: 1.5 });
+
+        if (isBuilding) {
+          // Under-construction timber framing + yellow safety scaffold + wrap-around blue safety mesh!
+          eng.pushDraw({ pos: [x, 0.44 + h * 0.45, z], size: [w * 0.94, h * 0.9, d * 0.94], tex: "wood_hinoki", colorRgb: [0.95, 0.86, 0.68], uvTile: 1.4 });
+          for (const sz of [-1, 1]) {
+            eng.pushDraw({ pos: [x, 0.44 + h * 0.48, z + sz * (d * 0.56)], size: [w + 0.6, h * 0.82, 0.08], tex: "white", colorRgb: [0.28, 0.54, 0.86], alpha: 0.68 });
+          }
+          for (const sx of [-1, 1]) {
+            eng.pushDraw({ pos: [x + sx * (w * 0.56), 0.44 + h * 0.48, z], size: [0.08, h * 0.82, d + 0.6], tex: "white", colorRgb: [0.28, 0.54, 0.86], alpha: 0.68 });
+          }
+          eng.pushDraw({ pos: [x, 0.44 + h * 0.92, z], size: [w + 0.7, 0.10, d + 0.7], tex: "white", colorRgb: [0.88, 0.72, 0.18] });
+          continue;
+        }
+
+        // Main house mass matching player's actual siding color & floor count!
+        eng.pushDraw({ pos: [x, 0.44 + h * 0.5, z], size: [w, h, d], tex: "white", colorRgb: wallRgb, spec: 0.08 });
+        // L-shape / reverse L-shape annex wing
+        if (pl.shape === "l_shape" || pl.shape === "l_west") {
+          const ax = x + (pl.shape === "l_west" ? -w * 0.28 : w * 0.28);
+          eng.pushDraw({ pos: [ax, 0.44 + h * 0.48, z - d * 0.62], size: [2.4, h * 0.96, 1.8], tex: "white", colorRgb: wallRgb, spec: 0.08 });
+          eng.pushDraw({ pos: [ax, 0.44 + h * 0.96 + 0.1, z - d * 0.62], size: [2.6, 0.2, 2.0], tex: "white", colorRgb: roofRgb });
+        }
+        // Roof matching exact roofType (gable / shed / flat rooftop!)
+        const rTop = 0.44 + h;
+        if (pl.roofType === "gable") {
+          eng.pushDraw({ pos: [x, rTop + 0.55, z + d * 0.26], size: [w + 0.85, 0.22, d * 0.68], rot: [0.36, 0, 0], tex: "white", colorRgb: roofRgb, spec: 0.22 });
+          eng.pushDraw({ pos: [x, rTop + 0.55, z - d * 0.26], size: [w + 0.85, 0.22, d * 0.68], rot: [-0.36, 0, 0], tex: "white", colorRgb: roofRgb, spec: 0.22 });
+          if (roof.hasSolar) {
+            eng.pushDraw({ pos: [x, rTop + 0.72, z + d * 0.26], size: [w * 0.65, 0.06, d * 0.40], rot: [0.36, 0, 0], tex: "solar_panel", spec: 0.85 });
+          }
+        } else if (pl.roofType === "shed") {
+          eng.pushDraw({ pos: [x, rTop + 0.75, z], size: [w + 0.9, 0.22, d + 1.0], rot: [-0.26, 0, 0], tex: "white", colorRgb: roofRgb, spec: 0.22 });
+        } else {
+          // Flat rooftop terrace parapet + penthouse!
+          eng.pushDraw({ pos: [x, rTop + 0.42, z], size: [w + 0.16, 0.84, d + 0.16], tex: "white", colorRgb: wallRgb });
+          eng.pushDraw({ pos: [x, rTop + 0.86, z], size: [w + 0.28, 0.10, d + 0.28], tex: "white", colorRgb: [0.22, 0.24, 0.28] });
+          eng.pushDraw({ pos: [x - w * 0.24, rTop + 1.35, z - d * 0.18], size: [1.6, 1.3, 1.7], tex: "white", colorRgb: wallRgb });
+        }
+        // Glowing warm windows at dusk/night!
+        const winGlow = night > 0.25 ? [0.95, 0.78, 0.42] : [0.48, 0.66, 0.80];
+        const winEm = night > 0.25 ? [0.95, 0.72, 0.32] : undefined;
+        for (let f = 0; f < floors; f++) {
+          const wy = 1.65 + f * 2.55;
+          for (const wx of [-1.45, 1.25]) {
+            eng.pushDraw({ pos: [x + wx, wy, z + d * 0.5 + 0.04], size: [1.35, 1.05, 0.06], tex: "white", colorRgb: winGlow, emissive: winEm, unlit: night > 0.3 });
+          }
+          eng.pushDraw({ pos: [x, wy, z - d * 0.5 - 0.04], size: [1.8, 0.95, 0.06], tex: "white", colorRgb: winGlow, emissive: winEm, unlit: night > 0.3 });
+        }
+        // Entrance door & neighbor symbol tree!
+        eng.pushDraw({ pos: [x - w * 0.34, 1.35, z + d * 0.5 + 0.05], size: [0.85, 1.9, 0.08], tex: "wood_dark" });
+        const trRgb = this._hexToRgb01(tree.color);
+        eng.pushDraw({ shape: "cylinder", pos: [x + w * 0.64, 0.9, z + d * 0.35], size: [0.22, 1.8, 0.22], tex: "wood_dark" });
+        eng.pushDraw({ shape: "sphere", pos: [x + w * 0.64, 2.3, z + d * 0.35], size: [1.65, 1.5, 1.65], tex: "white", colorRgb: trRgb });
       }
     }
 
@@ -1634,7 +1779,10 @@
 
       for (const part of this.bp.parts) {
         // During Pre-Construction Planning Studio, never reveal the finished 3D house!
-        const isBuilt = this.inPlanning ? false : this.built.has(part.id);
+        // During Tour Mode, display 100% completed neighbor house cleanly without touching saved progress!
+        const isBuilt = this.inPlanning
+          ? false
+          : (this.tourMode ? (part.digCell === null && !part.hiddenBySub) : this.built.has(part.id));
         if (part.digCell !== null) {
           if (!isBuilt) {
             const isActive = activeSet.has(part.id);
