@@ -223,6 +223,11 @@
         }
       });
       this.$("btn-plan-prev").addEventListener("click", () => {
+        if (this._planStep === 0) {
+          this.closePlanStudio();
+          this.cb.onReturnToTown();
+          return;
+        }
         this._planStep = Math.max(0, this._planStep - 1);
         this.renderPlanStudio();
       });
@@ -232,7 +237,7 @@
       });
       this.$("btn-plan-land").addEventListener("click", () => {
         this.closePlanStudio();
-        this.cb.onOpenTown();
+        this.cb.onReturnToTown();
       });
       this.$("btn-plan-approve").addEventListener("click", () => {
         const ownerVal = (this.$("plan-owner-input") && this.$("plan-owner-input").value) || "";
@@ -283,11 +288,6 @@
       const st = this.cb.getState();
       const plan = st.plan || { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn" };
       const bp = st.bp;
-      const lot = st.selectedLot || { id: "C3", zoneShort: "住居60/200", covLimit: 60, farLimit: 200, lotM2: 120 };
-      const landChip = this.$("btn-plan-land");
-      if (landChip) landChip.textContent = `📍 ${lot.id}`;
-      const ownerInp = this.$("plan-owner-input");
-      if (ownerInp && !ownerInp.value && st.ownerNick) ownerInp.value = st.ownerNick;
       const diag = this.cb.getDiagnostics();
       const cv = this.$("plan-draw-canvas");
       const specSheet = this.$("plan-spec-sheet");
@@ -361,7 +361,8 @@
       document.querySelectorAll(".pdot").forEach((d) => {
         d.classList.toggle("active", parseInt(d.dataset.ps, 10) <= this._planStep);
       });
-      this.$("btn-plan-prev").style.visibility = this._planStep === 0 ? "hidden" : "visible";
+      this.$("btn-plan-prev").style.visibility = "visible";
+      this.$("btn-plan-prev").textContent = this._planStep === 0 ? "← みんなの街" : "← 戻る";
       this.$("btn-plan-next").classList.toggle("hidden", this._planStep === 2);
       this.$("btn-plan-approve").classList.toggle("hidden", this._planStep !== 2);
 
@@ -379,7 +380,7 @@
       const bp = st.bp;
       const lot = st.selectedLot || { id: "C3", zoneShort: "住居60/200", covLimit: 60, farLimit: 200, lotM2: 120 };
       const landChip = this.$("btn-plan-land");
-      if (landChip) landChip.textContent = `📍 ${lot.id}`;
+      if (landChip) landChip.textContent = `← 街 · ${lot.id}`;
       const ownerInp = this.$("plan-owner-input");
       if (ownerInp && !ownerInp.value && st.ownerNick) ownerInp.value = st.ownerNick;
       document.querySelectorAll(".plan-opts[data-plan-key]").forEach((grp) => {
@@ -540,8 +541,8 @@
       this.$("town-modal").classList.add("hidden");
       const st = this.cb.getState();
       if (st.inPlanning) this.$("plan-studio").classList.remove("hidden");
-      else if (st.inTitle) this.$("title-screen").classList.remove("hidden");
-      else this.$("hud").classList.remove("hidden");
+      else if (st.townReturnMode === "hud" && !st.inTitle) this.$("hud").classList.remove("hidden");
+      else this.$("title-screen").classList.remove("hidden");
     }
 
     renderTownModal() {
@@ -575,17 +576,18 @@
         });
       } else {
         const statusTxt = rec.status === "done" ? "完成済" : "建築中";
+        const canRebuild = !this._town.isOnlineMode() || this._town.isMyPlot(lot.id);
         card.innerHTML = `
           <div class="tlot-top">
             <span class="tlot-id">🏠 ${rec.title}（${lot.id}・${statusTxt}）</span>
             <span class="tlot-zone">${lot.shapeLabel}</span>
           </div>
-          <div class="tlot-info">施主：<b>${rec.owner}</b> ／ 設計ID：<b>${rec.code || "—"}</b> ／ ♥ <b>${rec.likes || 0}</b></div>
+          <div class="tlot-info">施主：<b>${rec.owner}</b> ／ 設計ID：<b>${rec.code || "—"}</b> ／ ♥ <b>${rec.likes || 0}</b>${canRebuild ? "" : " ／ ※他の方の区画"}</div>
           <div class="tlot-actions">
             <button id="btn-lot-like" class="btn-chip btn-chip-warm" type="button">♥ いいね</button>
             ${rec.code && rec.status === "done" ? `<button id="btn-lot-tour" class="btn-primary" type="button">🚶 3D見学</button>` : ""}
             ${rec.code ? `<button id="btn-lot-view" class="btn-chip btn-chip-indigo" type="button">📐 図面</button>` : ""}
-            <button id="btn-lot-build" class="btn-chip" type="button">建てる</button>
+            ${canRebuild ? `<button id="btn-lot-build" class="btn-chip" type="button">建てる</button>` : ""}
           </div>
         `;
         card.querySelector("#btn-lot-like").addEventListener("click", async () => {
@@ -606,10 +608,13 @@
             this.cb.onInspectTownPlot(lot.id, rec);
           });
         }
-        card.querySelector("#btn-lot-build").addEventListener("click", () => {
-          this.$("town-modal").classList.add("hidden");
-          this.cb.onSelectLot(lot.id);
-        });
+        const bBtn = card.querySelector("#btn-lot-build");
+        if (bBtn) {
+          bBtn.addEventListener("click", () => {
+            this.$("town-modal").classList.add("hidden");
+            this.cb.onSelectLot(lot.id);
+          });
+        }
       }
     }
 

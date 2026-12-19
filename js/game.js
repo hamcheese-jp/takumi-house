@@ -16,6 +16,7 @@
       this.inPlanning = false;
       this.tourMode = false;
       this._tourBackup = null;
+      this._townReturnMode = "title";
       this.craneYaw = 0; // live 3D mobile crane boom swing
       this.craneDrop = 0.25; // live 3D cable extension
 
@@ -87,6 +88,7 @@
         onOpenTown: () => this.openTown(),
         onSelectLot: (lotId) => this.selectLotAndPlan(lotId),
         onInspectTownPlot: (lotId, rec) => this.inspectTownPlot(lotId, rec),
+        onReturnToTown: () => this.returnToTownFromPlan(),
         onTourPlot: (lotId, rec) => this.startTour(lotId, rec),
         onExitTour: () => this.exitTour(),
         onToggleTourNight: () => {
@@ -340,12 +342,35 @@
 
     openTown() {
       soundFX.unlock(); soundFX.play("pop");
+      this._townReturnMode = this.inPlanning ? "plan" : (this.inTitle ? "title" : "hud");
       if (this.town) this.ui.openTownModal(this.town);
       else this.openPlanning();
     }
 
+    returnToTownFromPlan() {
+      // Restore previous plan/styles when returning without approving a new build
+      if (this._planBackup) {
+        const b = this._planBackup;
+        this._planBackup = null;
+        this.plan = b.plan;
+        this.styles = b.styles;
+        this.selectedLotId = b.lotId;
+        this.allDone = b.allDone;
+        this.bp = buildBlueprints(this.plan);
+        this.ui.bp = this.bp;
+      }
+      this.inPlanning = false;
+      this._townReturnMode = this._planPrevMode || "title";
+      this._planPrevMode = null;
+      if (this.town) this.ui.openTownModal(this.town);
+    }
+
     selectLotAndPlan(lotId) {
       soundFX.unlock(); soundFX.play("pop");
+      if (!this._planBackup) {
+        this._planBackup = { plan: { ...this.plan }, styles: { ...this.styles }, lotId: this.selectedLotId, allDone: this.allDone };
+        this._planPrevMode = this._townReturnMode || (this.inTitle ? "title" : "hud");
+      }
       this.selectedLotId = lotId;
       if (this.town) this.town.selectedLotId = lotId;
       this.openPlanning();
@@ -360,11 +385,22 @@
         this._tourBackup = {
           plan: { ...this.plan }, styles: { ...this.styles }, lotId: this.selectedLotId,
           houseTitle: this.houseTitle, inTitle: this.inTitle, viewMode: this.viewMode,
+          allDone: this.allDone,
         };
       }
       this.tourMode = true;
       this.inTitle = false;
       this.inPlanning = false;
+      this.holdState = null;
+      this.timingState = null;
+      this.craftPart = null;
+      this.hoveredPart = null;
+      this.craft.close(false);
+      this.ui.showTimingPanel(false);
+      this.ui.showActionRing(null, 0, "");
+      this.ui.showTooltip(null);
+      this.ui.showInspector(null);
+      this.ui.updateBeacons([]);
       this.selectedLotId = lotId;
       this.plan = { ...this.plan, ...decoded.plan };
       this.styles = { ...this._defaultStyles(), ...decoded.styles };
@@ -388,9 +424,11 @@
         this._tourBackup = null;
         this.plan = b.plan; this.styles = b.styles; this.selectedLotId = b.lotId;
         this.houseTitle = b.houseTitle; this.inTitle = b.inTitle; this.viewMode = b.viewMode;
+        this.allDone = b.allDone;
         this.bp = buildBlueprints(this.plan);
         this.ui.bp = this.bp;
       }
+      this.refreshUI();
       this.openTown();
     }
 
@@ -398,6 +436,10 @@
       if (!rec || !rec.code || !window.PLAN_META) return;
       const decoded = window.PLAN_META.decodePlanCode(rec.code);
       if (!decoded) return;
+      if (!this._planBackup) {
+        this._planBackup = { plan: { ...this.plan }, styles: { ...this.styles }, lotId: this.selectedLotId, allDone: this.allDone };
+        this._planPrevMode = this._townReturnMode || (this.inTitle ? "title" : "hud");
+      }
       this.selectedLotId = lotId;
       if (this.town) this.town.selectedLotId = lotId;
       this.plan = { ...this.plan, ...decoded.plan };
@@ -409,9 +451,12 @@
 
     openPlanning() {
       soundFX.unlock(); soundFX.play("pop");
+      if (!this._planBackup) {
+        this._planBackup = { plan: { ...this.plan }, styles: { ...this.styles }, lotId: this.selectedLotId, allDone: this.allDone };
+        this._planPrevMode = this.inTitle ? "title" : "hud";
+      }
       this.inTitle = false;
       this.inPlanning = true;
-      this.allDone = false;
       this.ui.openPlanStudio();
       this._framePlanCamera();
     }
@@ -440,6 +485,8 @@
 
     approvePlanAndStart(meta = {}) {
       soundFX.unlock(); soundFX.play("stage_complete");
+      this._planBackup = null;
+      this._planPrevMode = null;
       const chosenStyles = { ...this.styles };
       this.inPlanning = false;
       this.bp = buildBlueprints(this.plan);
@@ -454,7 +501,11 @@
         if (meta.owner) this.town.setNick(meta.owner);
         this.houseTitle = (meta.title || "").trim() || `${this.bp.getStyleItem(this.styles, "siding").name}の家`;
         const code = window.PLAN_META ? window.PLAN_META.encodePlanCode(this.plan, this.styles) : "";
-        this.town.savePlot(this.selectedLotId, { owner: this.town.nick, title: this.houseTitle, code, status: "building" });
+        this.town.savePlot(this.selectedLotId, { owner: this.town.nick, title: this.houseTitle, code, status: "building" }).then((res) => {
+          if (res && res.ok === false && res.error === "owned_by_other") {
+            this.ui.showBanner("区画の共有通知", "他のプレイヤーの土地です", "ローカルで建築中（共有シートへは未登録）。街マップから空き地も選べます！", 3600);
+          }
+        });
       }
       this.ui.showBanner("建築確認済！着工", `区画 ${this.selectedLotId}・遣り方`, "カスタムプランの建築を土台から始めましょう！");
       this.badges.push("建築確認済");
@@ -523,6 +574,7 @@
       const selectedLot = this.town ? this.town.getLot(this.selectedLotId) : { id: "C3", zoneShort: "住居60/200", covLimit: 60, farLimit: 200, lotM2: 120 };
       return {
         plan: this.plan, bp: this.bp, selectedLot, inTitle: this.inTitle, inPlanning: this.inPlanning,
+        townReturnMode: this._townReturnMode || "title",
         ownerNick: (this.town && this.town.nick) || "",
         stageIdx: this.stageIdx, subIdx: this.subIdx, built: this.built, allDone: this.allDone,
         quality: this.quality, cost: this.cost, days: this.days, viewMode: this.viewMode,
@@ -1013,7 +1065,7 @@
       };
 
       canvas.addEventListener("pointerdown", (e) => {
-        if (this.inTitle) return;
+        if (this.inTitle || this.inPlanning) return;
         soundFX.unlock();
         try { canvas.setPointerCapture(e.pointerId); } catch {}
         const isTouch = e.pointerType === "touch";
@@ -1040,7 +1092,7 @@
           return;
         }
 
-        if (this.activeTool === "build" && !this.allDone && !this.eventOpen) {
+        if (!this.tourMode && this.activeTool === "build" && !this.allDone && !this.eventOpen) {
           const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.24 : 0);
           if (hit) {
             const g = GUIDE_DATA.getSubGuide(hit.stageIndex, hit.subIdx);
@@ -1056,7 +1108,7 @@
             return;
           }
         }
-        if (this.activeTool === "build") {
+        if (this.tourMode || this.activeTool === "build") {
           this.ptr.mode = "orbit";
           canvas.classList.add("orbiting");
           return;
@@ -1074,7 +1126,7 @@
         const dx = e.clientX - this.ptr.lastX;
         const dy = e.clientY - this.ptr.lastY;
         this.ptr.lastX = e.clientX; this.ptr.lastY = e.clientY;
-        if (this.inTitle) return;
+        if (this.inTitle || this.inPlanning) return;
 
         // Multi-touch pinch zoom + 2-finger pan
         if (this.ptr.mode === "pinch" && this.activePointers.size >= 2) {
@@ -1129,8 +1181,8 @@
           }
         }
 
-        // Skip sticky hover tooltip for touch fingers
-        if (isTouch) return;
+        // Skip sticky hover tooltip for touch fingers or during 3D tour
+        if (isTouch || this.tourMode) return;
 
         // Hover feedback per tool (mouse/pen)
         if (this.activeTool === "build") {
@@ -1183,7 +1235,7 @@
           }
         }
 
-        if (wasSingle && this.ptr.mode === "tap_or_orbit" && this.ptr.moved <= tapThresh) {
+        if (wasSingle && !this.tourMode && this.ptr.mode === "tap_or_orbit" && this.ptr.moved <= tapThresh) {
           if (this.activeTool === "build" && this.ptr.pendingBuildPart) {
             const g = GUIDE_DATA.getSubGuide(this.ptr.pendingBuildPart.stageIndex, this.ptr.pendingBuildPart.subIdx);
             if (g.mode !== "hold") this._interactBuildPart(this.ptr.pendingBuildPart, false);
@@ -1350,6 +1402,7 @@
       const l = part.layer;
 
       if (part.hiddenBySub) {
+        if (this.tourMode) return { visible: false, alphaMul: 0 };
         if (part.hiddenBySub.stageIndex === 6 && part.hiddenBySub.subIdx === 0) {
           if (this.stageIdx >= 6 || this.allDone) return { visible: false, alphaMul: 0 };
         } else if (this.isSubCompleted(part.hiddenBySub.stageIndex, part.hiddenBySub.subIdx)) {
@@ -1357,7 +1410,7 @@
         }
       }
 
-      if (v === "full") return { visible: true, alphaMul: 1 };
+      if (v === "full" || v === "street") return { visible: true, alphaMul: 1 };
       if (v === "no_roof") {
         if (l === "roof" || l === "roof_frame") return { visible: false, alphaMul: 0 };
         return { visible: true, alphaMul: 1 };
@@ -1773,7 +1826,7 @@
 
       const atmo = eng.getAtmosphere();
       const nightGlow = M3.smoothstep(0.15, 0.85, atmo.night);
-      const activeSub = this.inTitle ? null : this.getActiveSub();
+      const activeSub = (this.inTitle || this.inPlanning || this.tourMode) ? null : this.getActiveSub();
       const activeSet = new Set(activeSub ? activeSub.partIds : []);
       const pulse = 0.5 + 0.5 * Math.sin(eng.elapsed * 4.2);
 
@@ -1784,7 +1837,7 @@
           ? false
           : (this.tourMode ? (part.digCell === null && !part.hiddenBySub) : this.built.has(part.id));
         if (part.digCell !== null) {
-          if (!isBuilt) {
+          if (!this.tourMode && !isBuilt) {
             const isActive = activeSet.has(part.id);
             const isHover = this.hoveredPart && this.hoveredPart.id === part.id;
             const prog = this.partProgress.get(part.id) || 0;
@@ -1806,7 +1859,7 @@
           if (!vis.visible) continue;
 
           let tex = part.tex, colorHex = part.color, spec = part.spec;
-          if (part.replaceBy && this.isSubCompleted(part.replaceBy.stageIndex, part.replaceBy.subIdx)) {
+          if (part.replaceBy && (this.tourMode || this.isSubCompleted(part.replaceBy.stageIndex, part.replaceBy.subIdx))) {
             if (part.replaceBy.tex) tex = part.replaceBy.tex;
             if (part.replaceBy.spec !== undefined) spec = part.replaceBy.spec;
           }
@@ -1981,7 +2034,7 @@
       this.ui.renderOverlays(dimLines, axisLabels);
 
       if (this.beaconTimer > 0) this.beaconTimer -= dt;
-      const rem = this.inTitle || this.allDone || this.activeTool !== "build" ? [] : this.getRemainingParts();
+      const rem = this.inTitle || this.inPlanning || this.tourMode || this.allDone || this.activeTool !== "build" ? [] : this.getRemainingParts();
       if (this.guidesOn && (this.beaconTimer > 0 || (rem.length > 0 && rem.length <= 3))) {
         this.ui.updateBeacons(rem.slice(0, 6).map((p) => eng.worldToScreen(p.pos)).filter(Boolean));
       } else {

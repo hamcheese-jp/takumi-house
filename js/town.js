@@ -6,6 +6,7 @@
   const TOWN_LOCAL_KEY = "takumi_town_local_v1";
   const TOWN_NICK_KEY = "takumi_town_nick_v1";
   const TOWN_OWNER_KEY = "takumi_town_owner_key_v1";
+  const TOWN_MY_PLOTS_KEY = "takumi_town_my_plots_v1";
   const DEFAULT_TOWN_API = "https://script.google.com/macros/s/AKfycbylMmS7d0ormc_Z5dqIzH8VtYc9UhY7hKibJ47sw_eKVQJZGk84ch_zDK8TOEv7kosZ/exec";
 
   const WORLD_W = 1000;
@@ -281,6 +282,7 @@
       this.apiUrl = this._loadApiUrl();
       this.nick = localStorage.getItem(TOWN_NICK_KEY) || "";
       this.ownerKey = this._loadOrCreateOwnerKey();
+      this.myPlots = this._loadMyPlots();
       this.records = this._loadLocalRecords();
       this.synced = false;
       this.lastError = "";
@@ -302,6 +304,21 @@
       } catch {
         return "";
       }
+    }
+    _loadMyPlots() {
+      try {
+        const raw = localStorage.getItem(TOWN_MY_PLOTS_KEY);
+        return new Set(raw ? JSON.parse(raw) : []);
+      } catch {
+        return new Set();
+      }
+    }
+    _markMyPlot(id) {
+      this.myPlots.add(id);
+      try { localStorage.setItem(TOWN_MY_PLOTS_KEY, JSON.stringify(Array.from(this.myPlots))); } catch {}
+    }
+    isMyPlot(id) {
+      return this.myPlots.has(id);
     }
     _loadApiUrl() {
       try { return localStorage.getItem(TOWN_API_KEY) || DEFAULT_TOWN_API || ""; }
@@ -438,15 +455,23 @@
         status: status === "done" ? "done" : "building",
         updatedAt: new Date().toISOString().slice(0, 10),
       };
+      const prev = this.records[plotId] || null;
       this.records[plotId] = rec;
       if (!this.isOnlineMode()) {
+        this._markMyPlot(plotId);
         this._saveLocalRecords();
         return { ok: true, mode: "local", record: rec };
       }
       try {
         const out = await this._postAction({ action: "upsert", ...rec, ownerKey: this.ownerKey });
+        if (out && out.ok === false) {
+          if (prev) this.records[plotId] = prev; else delete this.records[plotId];
+        } else {
+          this._markMyPlot(plotId);
+        }
         return { ...out, mode: "sheets", record: rec };
       } catch (e) {
+        if (prev) this.records[plotId] = prev; else delete this.records[plotId];
         this.lastError = String(e.message || e);
         return { ok: false, mode: "sheets", error: this.lastError, record: rec };
       }
