@@ -1,5 +1,7 @@
-// Offline Service Worker for GitHub Pages / PWA standalone app
-const CACHE_NAME = "takumi-house-v3";
+// Offline-capable Service Worker for GitHub Pages / PWA standalone app
+// Network-first so updates pushed to GitHub Pages arrive immediately when online,
+// with seamless offline cache fallback when offline.
+const CACHE_NAME = "takumi-house-v4";
 const ASSETS = [
   "./",
   "./index.html",
@@ -10,6 +12,7 @@ const ASSETS = [
   "./js/textures.js",
   "./js/engine.js",
   "./js/blueprints.js",
+  "./js/events.js",
   "./js/ui.js",
   "./js/game.js",
   "./icons/icon-192.png",
@@ -36,30 +39,18 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Network-first for HTML so updates on GitHub Pages arrive promptly; cache-first for static assets
-  if (event.request.mode === "navigate" || url.pathname.endsWith(".html")) {
-    event.respondWith(
-      fetch(event.request)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(event.request, copy));
-          return res;
-        })
-        .catch(() => caches.match(event.request).then((m) => m || caches.match("./index.html")))
-    );
-    return;
-  }
-
+  // Network-first for all same-origin app assets so everyone gets the latest update online
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((res) => {
+    fetch(event.request)
+      .then((res) => {
         if (res && res.status === 200) {
           const copy = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(event.request, copy));
         }
         return res;
-      });
-    })
+      })
+      .catch(() =>
+        caches.match(event.request).then((m) => m || (event.request.mode === "navigate" ? caches.match("./index.html") : undefined))
+      )
   );
 });

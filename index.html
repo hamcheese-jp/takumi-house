@@ -26,6 +26,14 @@
     </div>
     <div id="floating-fx"></div>
     <div id="beacon-layer"></div>
+    <div id="action-ring" class="action-ring hidden">
+      <svg viewBox="0 0 64 64" width="60" height="60">
+        <circle cx="32" cy="32" r="25" fill="rgba(22,28,38,0.68)" stroke="rgba(255,255,255,0.28)" stroke-width="6"/>
+        <circle id="action-ring-arc" cx="32" cy="32" r="25" fill="none" stroke="#ffd166" stroke-width="6" stroke-linecap="round"
+                stroke-dasharray="157.08" stroke-dashoffset="157.08" transform="rotate(-90 32 32)"/>
+      </svg>
+      <div id="action-ring-label" class="action-ring-label">1/3</div>
+    </div>
     <svg id="dim-svg" class="dim-svg" width="100%" height="100%"></svg>
     <div id="dim-labels"></div>
   </div>
@@ -70,16 +78,22 @@
       </div>
       <p id="stage-desc" class="stage-desc">建築予定地に杭を打ち、建物の基準線（水糸）を張ります。</p>
 
+      <!-- Always-visible concrete action instruction (shown on BOTH desktop & smartphone!) -->
+      <div id="stage-guide-box" class="stage-guide-box">
+        <span id="stage-mode-badge" class="mode-badge">🔨 3回タップで打込み</span>
+        <span id="stage-action-hint" class="action-hint">青く光る木杭を1本ずつトントン3回タップしよう</span>
+      </div>
+
       <!-- Substep pills for multi-part stages -->
       <div id="substep-strip" class="substep-strip"></div>
 
       <!-- Stage action buttons -->
       <div class="stage-actions">
+        <button id="btn-guide-open" class="btn-chip btn-chip-indigo" title="棟梁・源さんの解説＆思い出バッジ">
+          <span class="chip-icon">📖</span> 手順・コツ
+        </button>
         <button id="btn-focus-next" class="btn-chip" title="残りの箇所に注目">
           <span class="chip-icon">◎</span> 残り箇所
-        </button>
-        <button id="btn-auto-step" class="btn-chip btn-chip-warm" title="この工程の残りを自動で施工（品質ボーナスは減少）">
-          <span class="chip-icon">⚡</span> まとめて施工
         </button>
         <button id="btn-blueprint-drawer" class="btn-chip" title="全14工程の工程表を表示">
           <span class="chip-icon">☰</span> 工程表
@@ -269,6 +283,71 @@
     </div>
   </div>
 
+  <!-- Precision Timing Gauge (水平器・締め付け・上棟) -->
+  <div id="timing-panel" class="timing-panel hidden">
+    <div class="timing-head">
+      <span id="timing-title" class="timing-title">🎯 水平・精度合わせ</span>
+      <span id="timing-part" class="timing-part">水糸（基準線）</span>
+    </div>
+    <div class="timing-track">
+      <div class="timing-zone-ok"></div>
+      <div class="timing-zone-perfect"></div>
+      <div id="timing-needle" class="timing-needle"></div>
+    </div>
+    <div class="timing-actions">
+      <button id="btn-timing-hit" class="btn-primary timing-btn">ピタッ！と止める</button>
+      <button id="btn-timing-cancel" class="btn-chip">やめる</button>
+    </div>
+  </div>
+
+  <!-- Foreman's Notebook Modal (棟梁・源さんの現場ノート) -->
+  <div id="guide-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <div class="modal-kicker">棟梁・源さんの現場ノート</div>
+          <h3 id="guide-modal-title" class="modal-title">木杭打ち</h3>
+        </div>
+        <button id="btn-guide-close" class="modal-close">✕</button>
+      </div>
+      <div class="guide-body">
+        <div class="guide-block">
+          <div class="guide-label">いまやること</div>
+          <div id="guide-action" class="guide-text"></div>
+        </div>
+        <div class="guide-block guide-why">
+          <div class="guide-label">💡 なぜこの工程が大事？（建築の知恵）</div>
+          <div id="guide-why-text" class="guide-text"></div>
+        </div>
+        <div class="guide-stats-row" id="guide-rank-row"></div>
+        <div class="guide-block">
+          <div class="guide-label">獲得した現場イベント・検査スタンプ</div>
+          <div id="guide-badges" class="guide-badges"></div>
+        </div>
+        <div class="guide-skip-row">
+          <span class="settings-hint">忙しいときはこのサブ工程だけ自動でお任せできます（丁寧さ評価は少し下がります）</span>
+          <button id="btn-auto-step" class="btn-chip btn-chip-warm">⚡ この小工程をお任せ</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Site Event & Inspection Stamp Modal -->
+  <div id="event-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-event">
+      <div id="event-icon" class="event-icon">⛩</div>
+      <div id="event-kicker" class="cert-ribbon">現場イベント</div>
+      <h2 id="event-title" class="event-title">地鎮祭</h2>
+      <p id="event-body" class="event-body"></p>
+      <div id="event-stamps" class="event-stamps hidden"></div>
+      <div id="event-choices" class="event-choices"></div>
+      <div id="event-reply-box" class="event-reply-box hidden">
+        <p id="event-reply-text" class="event-reply-text"></p>
+        <button id="btn-event-ok" class="btn-primary">よし、続けよう！</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Architectural Diagnostics & Itemized Cost Estimate Modal -->
   <div id="diag-backdrop" class="modal-backdrop hidden">
     <div class="modal-card modal-wide">
@@ -312,6 +391,7 @@
   <script src="js/textures.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/blueprints.js"></script>
+  <script src="js/events.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/game.js"></script>
   <script>

@@ -12,6 +12,23 @@
 
       this.built = new Set();
       this.animStart = new Map();
+      this.partProgress = new Map(); // unitKey -> hit / dig count
+      this.holdState = null; // { part, start, dur }
+      this.timingState = null; // { part, phase, speed, dir }
+      this.lastSweepAt = 0;
+
+      // Story events, weather & craftsmanship stats
+      this.seenEvents = new Set();
+      this.badges = [];
+      this.masterPts = 0;
+      this.neighbor = 50;
+      this.satisfaction = 50;
+      this.hasCat = false;
+      this.rainTimer = 0;
+      this.ambientLeafTimer = 0;
+      this.eventQueue = [];
+      this.eventOpen = false;
+
       this.stageIdx = 0;
       this.subIdx = 0;
       this.allDone = false;
@@ -52,6 +69,9 @@
         onContinue: () => this.continueGame(),
         onFocusNext: () => this.focusRemaining(),
         onAutoStep: () => this.autoFinishSubstep(),
+        onTimingHit: () => this.resolveTimingHit(),
+        onTimingCancel: () => this.cancelTiming(),
+        onEventClosed: () => this._onEventClosed(),
         onSetView: (v) => this.setView(v),
         onSetTool: (tool) => this.setTool(tool),
         onToggleBrush: () => {
@@ -113,6 +133,7 @@
           this.ui.hideTitle();
           this.refreshUI();
           this.ui.showBanner("更地リセット", "新しい家づくりを開始！", "遣り方（木杭・水糸）から始めましょう");
+          this._queueEvents(0, 0, "before");
         },
         getState: () => this.getUiState(),
         getDiagnostics: () => this.computeDiagnostics(),
@@ -158,7 +179,13 @@
           days: this.days,
           timeOfDay: this.engine.timeOfDay,
           placedDecor: this.placedDecor,
-          v: 2,
+          seenEvents: Array.from(this.seenEvents),
+          badges: this.badges,
+          masterPts: this.masterPts,
+          neighbor: this.neighbor,
+          satisfaction: this.satisfaction,
+          hasCat: this.hasCat,
+          v: 3,
         }));
       } catch {}
     }
@@ -178,6 +205,12 @@
         }
         if (data.styles) this.styles = { ...this._defaultStyles(), ...data.styles };
         if (Array.isArray(data.placedDecor)) this.placedDecor = data.placedDecor;
+        if (Array.isArray(data.seenEvents)) this.seenEvents = new Set(data.seenEvents);
+        if (Array.isArray(data.badges)) this.badges = data.badges;
+        if (typeof data.masterPts === "number") this.masterPts = data.masterPts;
+        if (typeof data.neighbor === "number") this.neighbor = data.neighbor;
+        if (typeof data.satisfaction === "number") this.satisfaction = data.satisfaction;
+        if (typeof data.hasCat === "boolean") this.hasCat = data.hasCat;
         if (typeof data.quality === "number") this.quality = data.quality;
         if (typeof data.days === "number") this.days = data.days;
         if (typeof data.timeOfDay === "number") this.engine.timeOfDay = data.timeOfDay;
@@ -191,6 +224,20 @@
     resetState() {
       this.built.clear();
       this.animStart.clear();
+      this.partProgress.clear();
+      this.holdState = null;
+      this.timingState = null;
+      this.seenEvents.clear();
+      this.badges = [];
+      this.masterPts = 0;
+      this.neighbor = 50;
+      this.satisfaction = 50;
+      this.hasCat = false;
+      this.rainTimer = 0;
+      this.eventQueue = [];
+      this.eventOpen = false;
+      this.ui.showTimingPanel(false);
+      this.ui.showActionRing(null, 0, "");
       this.stageIdx = 0;
       this.subIdx = 0;
       this.allDone = false;
@@ -239,7 +286,8 @@
       this.ui.hideTitle();
       this.resetCamera(true);
       this.refreshUI();
-      this.ui.showBanner("着工！", "1. 遣り方・縄張り", "外周の木杭をクリック・ドラッグして打ち込みましょう");
+      this.ui.showBanner("着工！", "1. 遣り方・縄張り", "外周の木杭をトントン3回タップして打ち込みましょう");
+      this._queueEvents(0, 0, "before");
     }
 
     continueGame() {
@@ -298,7 +346,161 @@
         styles: this.styles, activeTool: this.activeTool, wideBrush: this.wideBrush,
         showGrid: this.showGrid, thermalMode: this.thermalMode,
         selectedDecor: this.selectedDecor, measurePending: !!this.measurePending,
+        masterPts: this.masterPts, neighbor: this.neighbor, satisfaction: this.satisfaction, badges: this.badges,
       };
+    }
+
+    // ---- Site Event Queue & Effects ----
+    _queueEvents(sIdx, subIdx, when) {
+      for (const ev of GUIDE_DATA.SITE_EVENTS) {
+        if (ev.triggerStage === sIdx && ev.triggerSub === subIdx && ev.when === when && !this.seenEvents.has(ev.id)) {
+          this.seenEvents.add(ev.id);
+          this.eventQueue.push(ev);
+        }
+      }
+      if (!this.eventOpen && this.eventQueue.length) this._openNextEvent();
+    }
+
+    _openNextEvent() {
+      const ev = this.eventQueue.shift();
+      if (!ev) { this.eventOpen = false; return; }
+      this.eventOpen = true;
+      this.holdState = null;
+      this.timingState = null;
+      this.hoveredPart = null;
+      this.ui.showTooltip(null);
+      this.ui.showTimingPanel(false);
+      this.ui.showActionRing(null, 0, "");
+      if (ev.isRain) this.rainTimer = 10.0;
+      if (ev.isConfetti) {
+        this.engine.spawnParticles([0, 6.2, 0.5], 55, "#ffd166", { rainbow: true, speed: 7.2, upBias: 4.8, gravity: 4.0, life: 1.9, size: 0.13 });
+        soundFX.play("grand_complete");
+      } else {
+        soundFX.play("sub_complete");
+      }
+      this.ui.openEvent(ev, (choice) => {
+        const eff = choice.effect || {};
+        if (eff.quality) this.quality = M3.clamp(this.quality + eff.quality, 0, 100);
+        if (eff.neighbor) this.neighbor += eff.neighbor;
+        if (eff.satisfaction) this.satisfaction += eff.satisfaction;
+        if (eff.masterPts) this.masterPts += eff.masterPts;
+        if (eff.cost) this.cost += eff.cost;
+        if (eff.badge && !this.badges.includes(eff.badge)) this.badges.push(eff.badge);
+        if (choice.styleSet) {
+          this.styles = { ...this.styles, ...choice.styleSet };
+        }
+        if (ev.spawnCat) this.hasCat = true;
+        if (ev.isRain) this.rainTimer = 3.2;
+        this.saveGame();
+        this.refreshUI();
+      });
+    }
+
+    _onEventClosed() {
+      this.eventOpen = false;
+      if (this.eventQueue.length) {
+        setTimeout(() => this._openNextEvent(), 220);
+      } else if (this.allDone) {
+        setTimeout(() => this.ui.openComplete(this.quality, this.days, this.cost), 360);
+      }
+    }
+
+    // ---- Realistic Step-by-Step Build Interactions (Hit / Dig / Hold / Timing / Sweep) ----
+    _interactBuildPart(part, isDrag = false) {
+      if (this.eventOpen || this.allDone || this.built.has(part.id)) return;
+      const g = GUIDE_DATA.getSubGuide(part.stageIndex, part.subIdx);
+      const uKey = part.groupId || part.id;
+
+      // Never allow careless finger-drag wiping on precision hit / hold / timing tasks!
+      if (isDrag && (g.mode === "hit" || g.mode === "hold" || g.mode === "timing")) return;
+
+      if (g.mode === "timing") {
+        if (!this.timingState) {
+          soundFX.play("pop");
+          this.timingState = { part, phase: 0.12, dir: 1, speed: 1.08 };
+          this.ui.showTimingPanel(true, g.badge, part.label, 12);
+        }
+        return;
+      }
+
+      if (g.mode === "hold") {
+        if (!this.holdState) {
+          soundFX.play("pop");
+          this.holdState = { part, start: performance.now(), dur: 380 };
+        }
+        return;
+      }
+
+      if (g.mode === "hit" || g.mode === "dig") {
+        const now = performance.now();
+        if (isDrag && now - this.lastSweepAt < 230) return;
+        this.lastSweepAt = now;
+        const needed = g.hits || 2;
+        const cur = (this.partProgress.get(uKey) || 0) + 1;
+        if (cur < needed) {
+          this.partProgress.set(uKey, cur);
+          const sub = this.bp.stages[part.stageIndex].substeps[part.subIdx];
+          soundFX.play(sub.sound);
+          if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate(8); } catch {}
+          this.engine.spawnParticles(part.pos, 5, sub.fxColor, { speed: 1.8, upBias: 1.7, size: 0.08 });
+          const sp = this.engine.worldToScreen(part.pos);
+          if (sp) {
+            const label = g.mode === "dig" ? "表土はぎ!" : `${cur}/${needed}`;
+            this.ui.spawnFloat(label, sp.x, sp.y - 16, "#ffe066");
+          }
+          return;
+        }
+        this.partProgress.delete(uKey);
+        this.masterPts += 1;
+        this.placePart(part);
+        return;
+      }
+
+      // Careful sweep mode (rate-limited so it feels rhythmic, never instant erase)
+      const now = performance.now();
+      if (isDrag && now - this.lastSweepAt < 145) return;
+      this.lastSweepAt = now;
+      this.placePart(part);
+    }
+
+    resolveTimingHit() {
+      const ts = this.timingState;
+      if (!ts) return;
+      const pct = ts.phase * 100;
+      const part = ts.part;
+      const sp = this.engine.worldToScreen(part.pos);
+
+      if (pct >= 42 && pct <= 58) {
+        // PERFECT MASTER HIT!
+        this.timingState = null;
+        this.ui.showTimingPanel(false);
+        this.quality = M3.clamp(this.quality + 0.6, 0, 100);
+        this.masterPts += 8;
+        this.satisfaction += 2;
+        soundFX.play("sub_complete");
+        if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate([12, 30, 18]); } catch {}
+        this.engine.spawnParticles(part.pos, 14, "#ffd166", { rainbow: true, speed: 3.4, upBias: 2.8, size: 0.10 });
+        if (sp) this.ui.spawnFloat("✨ 匠！極上!", sp.x, sp.y - 20, "#ffd166");
+        this.placePart(part);
+      } else if (pct >= 30 && pct <= 70) {
+        // GOOD PASS!
+        this.timingState = null;
+        this.ui.showTimingPanel(false);
+        this.masterPts += 3;
+        soundFX.play("pop");
+        if (sp) this.ui.spawnFloat("👍 合格！", sp.x, sp.y - 16, "#7ef2b8");
+        this.placePart(part);
+      } else {
+        // Retry gently!
+        soundFX.play("strip");
+        if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate(25); } catch {}
+        if (sp) this.ui.spawnFloat("もう一回!", sp.x, sp.y - 16, "#ff9977");
+      }
+    }
+
+    cancelTiming() {
+      this.timingState = null;
+      this.ui.showTimingPanel(false);
     }
 
     refreshUI() { this.ui.updateHUD(this.getUiState()); }
@@ -446,6 +648,10 @@
     }
 
     _advanceSubstep() {
+      this.hoveredPart = null;
+      this.ui.showTooltip(null);
+      const doneStageIdx = this.stageIdx;
+      const doneSubIdx = this.subIdx;
       const stage = this.bp.stages[this.stageIdx];
       const nextSub = this.subIdx + 1;
       if (nextSub < stage.substeps.length) {
@@ -454,7 +660,10 @@
         this.days += stage.days / stage.substeps.length;
         soundFX.play("sub_complete");
         if (nsub.autoView) this.setView(nsub.autoView);
-        this.ui.showBanner(`工程 ${this.stageIdx + 1} 進行中`, `次：${nsub.name}`, nsub.spec || nsub.tool, 1700);
+        const g = GUIDE_DATA.getSubGuide(this.stageIdx, nextSub);
+        this.ui.showBanner(`工程 ${this.stageIdx + 1} 進行中`, `次：${nsub.name}`, g.badge + "｜" + g.action, 2500);
+        this._queueEvents(doneStageIdx, doneSubIdx, "after");
+        this._queueEvents(this.stageIdx, this.subIdx, "before");
       } else {
         const nextStage = this.stageIdx + 1;
         this.days += 1.5;
@@ -475,7 +684,10 @@
           this.engine.cam.tDist = 18.8; this.engine.cam.tTarget = [0, 2.3, 0.4];
           this.saveGame();
           this.refreshUI();
-          setTimeout(() => this.ui.openComplete(this.quality, this.days, this.cost), 900);
+          this._queueEvents(doneStageIdx, doneSubIdx, "after");
+          if (!this.eventOpen) {
+            setTimeout(() => this.ui.openComplete(this.quality, this.days, this.cost), 900);
+          }
           return;
         }
         this.ui.showBanner(`工程 ${this.stageIdx + 1} 完了！`, stage.title, stage.completeNote, 2600);
@@ -485,6 +697,8 @@
         if (ns.preferredView) this.viewMode = ns.preferredView;
         if (ns.index === 13) this.showScaffolding = false;
         this.resetCamera(true);
+        this._queueEvents(doneStageIdx, doneSubIdx, "after");
+        this._queueEvents(this.stageIdx, this.subIdx, "before");
       }
       this.saveGame();
       this.refreshUI();
@@ -542,9 +756,21 @@
           return;
         }
 
-        if (this.activeTool === "build" && !this.allDone) {
+        if (this.activeTool === "build" && !this.allDone && !this.eventOpen) {
           const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.16 : 0);
-          if (hit) { this.ptr.mode = "build"; this.placePart(hit); return; }
+          if (hit) {
+            const g = GUIDE_DATA.getSubGuide(hit.stageIndex, hit.subIdx);
+            if (g.mode === "hit" || g.mode === "timing" || g.mode === "hold") {
+              // Tap/hold builds deliberately; dragging rotates camera instead of blind-sweeping!
+              this.ptr.mode = "tap_or_orbit";
+              this.ptr.pendingBuildPart = hit;
+              if (g.mode === "hold") this._interactBuildPart(hit, false);
+              return;
+            }
+            this.ptr.mode = "build";
+            this._interactBuildPart(hit, false);
+            return;
+          }
         }
         if (this.activeTool === "build") {
           this.ptr.mode = "orbit";
@@ -589,6 +815,9 @@
           const tapThresh = isTouch ? 12 : 6;
           this.ptr.moved += Math.hypot(dx, dy);
           if (this.ptr.mode === "tap_or_orbit" && this.ptr.moved > tapThresh) {
+            this.holdState = null;
+            this.ui.showActionRing(null, 0, "");
+            this.ptr.pendingBuildPart = null;
             this.ptr.mode = "orbit";
             canvas.classList.add("orbiting");
           }
@@ -610,7 +839,7 @@
           }
           if (this.ptr.mode === "build") {
             const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.16 : 0);
-            if (hit) this.placePart(hit);
+            if (hit) this._interactBuildPart(hit, true);
             this.hoveredPart = hit;
             return;
           }
@@ -671,9 +900,17 @@
         }
 
         if (wasSingle && this.ptr.mode === "tap_or_orbit" && this.ptr.moved <= tapThresh) {
-          this._handleToolTap(e.clientX, e.clientY, isTouch ? 0.14 : 0);
+          if (this.activeTool === "build" && this.ptr.pendingBuildPart) {
+            const g = GUIDE_DATA.getSubGuide(this.ptr.pendingBuildPart.stageIndex, this.ptr.pendingBuildPart.subIdx);
+            if (g.mode !== "hold") this._interactBuildPart(this.ptr.pendingBuildPart, false);
+          } else {
+            this._handleToolTap(e.clientX, e.clientY, isTouch ? 0.14 : 0);
+          }
         }
         if (this.activePointers.size === 0) {
+          this.holdState = null;
+          this.ptr.pendingBuildPart = null;
+          this.ui.showActionRing(null, 0, "");
           this.ptr.down = false;
           this.ptr.mode = null;
           canvas.classList.remove("orbiting");
@@ -1113,8 +1350,13 @@
           if (!isBuilt) {
             const isActive = activeSet.has(part.id);
             const isHover = this.hoveredPart && this.hoveredPart.id === part.id;
+            const prog = this.partProgress.get(part.id) || 0;
+            // 2-pass excavation: Pass 1 strips topsoil revealing reddish subsoil half-depth!
+            const h = prog >= 1 ? part.size[1] * 0.48 : part.size[1];
+            const py = -0.58 + h * 0.5;
             eng.pushDraw({
-              shape: "box", pos: part.pos, size: part.size, tex: "soil_top",
+              shape: "box", pos: [part.pos[0], py, part.pos[2]], size: [part.size[0], h, part.size[2]],
+              tex: prog >= 1 ? "soil_sub" : "soil_top",
               colorRgb: isHover ? [1.2, 1.0, 0.65] : (isActive ? [0.95 + pulse * 0.12, 0.86, 0.72] : [0.82, 0.72, 0.58]),
               uvTile: 1.1, spec: 0.02,
             });
@@ -1194,19 +1436,71 @@
           });
         } else if (this.activeTool === "build" && activeSet.has(part.id) && this.guidesOn) {
           const isHover = this.hoveredPart && (this.hoveredPart.id === part.id || (part.groupId && this.hoveredPart.groupId === part.groupId));
+          const prog = this.partProgress.get(part.groupId || part.id) || 0;
+          const g = GUIDE_DATA.getSubGuide(part.stageIndex, part.subIdx);
+          // Progressive sinking visual for stakes / posts hammered in multiple hits!
+          const sinkY = prog > 0 && part.stageIndex === 0 && part.subIdx === 0 ? -prog * 0.08 : 0;
           eng.pushDraw({
-            shape: part.shape, pos: part.pos,
+            shape: part.shape, pos: [part.pos[0], part.pos[1] + sinkY, part.pos[2]],
             size: [part.size[0] * 1.02, part.size[1] * 1.02, part.size[2] * 1.02],
             rot: part.rot, tex: "white",
-            colorRgb: isHover ? [1.0, 0.85, 0.25] : [0.28, 0.72, 1.0],
-            emissive: isHover ? [0.65, 0.48, 0.08] : [0.10 + pulse * 0.12, 0.34 + pulse * 0.18, 0.56 + pulse * 0.18],
-            alpha: isHover ? 0.78 : (0.34 + pulse * 0.16),
+            colorRgb: isHover ? [1.0, 0.85, 0.25] : (prog > 0 ? [1.0, 0.72, 0.28] : [0.28, 0.72, 1.0]),
+            emissive: isHover ? [0.65, 0.48, 0.08] : (prog > 0 ? [0.48, 0.30, 0.04] : [0.10 + pulse * 0.12, 0.34 + pulse * 0.18, 0.56 + pulse * 0.18]),
+            alpha: isHover ? 0.82 : (prog > 0 ? 0.66 : (0.34 + pulse * 0.16)),
             unlit: true, isGhost: true, noShadow: true,
           });
         }
       }
 
       this._emitSolarPanels(eng);
+
+      // Cute calico cat visitor relaxing on the sunlit wood deck!
+      if (this.hasCat && this.viewMode !== "foundation" && this.viewMode !== "xray") {
+        const cx = 2.65, cy = 0.54, cz = 3.92;
+        const tailWag = Math.sin(eng.elapsed * 3.2) * 0.35;
+        eng.pushDraw({ shape: "box", pos: [cx, cy + 0.08, cz], size: [0.22, 0.16, 0.34], tex: "white", colorRgb: [0.96, 0.94, 0.88] });
+        eng.pushDraw({ shape: "box", pos: [cx + 0.04, cy + 0.10, cz - 0.05], size: [0.15, 0.13, 0.16], tex: "white", colorRgb: [0.85, 0.48, 0.20] });
+        eng.pushDraw({ shape: "sphere", pos: [cx, cy + 0.20, cz + 0.16], size: [0.19, 0.17, 0.18], tex: "white", colorRgb: [0.96, 0.94, 0.88] });
+        eng.pushDraw({ shape: "cone", pos: [cx - 0.06, cy + 0.29, cz + 0.16], size: [0.06, 0.08, 0.06], tex: "white", colorRgb: [0.22, 0.18, 0.16] });
+        eng.pushDraw({ shape: "cone", pos: [cx + 0.06, cy + 0.29, cz + 0.16], size: [0.06, 0.08, 0.06], tex: "white", colorRgb: [0.85, 0.48, 0.20] });
+        eng.pushDraw({ shape: "cylinder", pos: [cx, cy + 0.14, cz - 0.22], rot: [0.9, tailWag, 0], size: [0.04, 0.24, 0.04], tex: "white", colorRgb: [0.24, 0.20, 0.18] });
+      }
+
+      // Rain shower event particles & seasonal drifting sakura petals / autumn leaves
+      if (this.rainTimer > 0) {
+        this.rainTimer -= dt;
+        if (Math.random() < 0.9) {
+          for (let i = 0; i < 3; i++) {
+            eng.spawnParticles([(Math.random() - 0.5) * 14, 9.5, (Math.random() - 0.5) * 12], 1, "#9ccdf0", { speed: 0.4, upBias: -6.5, gravity: 14, life: 0.9, size: 0.07 });
+          }
+        }
+      } else if ((this.allDone || this.stageIdx >= 13) && Math.random() < dt * 2.2) {
+        const treeId = this.styles.tree;
+        const leafCol = treeId === "tree_sakura" ? "#f9c5d5" : (treeId === "tree_maple" ? "#d95b32" : "#b8e09e");
+        eng.spawnParticles([4.9 + (Math.random() - 0.5) * 2.2, 3.3, 1.8 + (Math.random() - 0.5) * 2.2], 1, leafCol, { speed: 1.4, upBias: 0.2, gravity: 0.9, life: 2.2, size: 0.08 });
+      }
+
+      // Update Hold-to-Set progress ring & Timing Precision Gauge animation
+      if (this.holdState) {
+        const hs = this.holdState;
+        const ratio = (performance.now() - hs.start) / hs.dur;
+        const sp = eng.worldToScreen(hs.part.pos);
+        this.ui.showActionRing(sp, ratio, ratio >= 1 ? "OK" : `${Math.round(ratio * 100)}%`);
+        if (ratio >= 1) {
+          const p = hs.part;
+          this.holdState = null;
+          this.ui.showActionRing(null, 0, "");
+          this.masterPts += 1;
+          this.placePart(p);
+        }
+      }
+      if (this.timingState) {
+        const ts = this.timingState;
+        ts.phase += ts.dir * ts.speed * dt;
+        if (ts.phase >= 0.98) { ts.phase = 0.98; ts.dir = -1; }
+        if (ts.phase <= 0.02) { ts.phase = 0.02; ts.dir = 1; }
+        this.ui.showTimingPanel(true, GUIDE_DATA.getSubGuide(ts.part.stageIndex, ts.part.subIdx).badge, ts.part.label, ts.phase * 100);
+      }
 
       // Extra placed decor items + live placement ghost
       if (this.viewMode !== "foundation" && this.viewMode !== "xray") {

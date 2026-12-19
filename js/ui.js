@@ -21,7 +21,18 @@
       this.$("btn-start-new").addEventListener("click", () => this.cb.onStartNew());
       this.$("btn-start-continue").addEventListener("click", () => this.cb.onContinue());
       this.$("btn-focus-next").addEventListener("click", () => this.cb.onFocusNext());
-      this.$("btn-auto-step").addEventListener("click", () => this.cb.onAutoStep());
+      this.$("btn-guide-open").addEventListener("click", () => this.openGuide());
+      this.$("btn-guide-close").addEventListener("click", () => this.closeGuide());
+      this.$("guide-backdrop").addEventListener("click", (e) => {
+        if (e.target.id === "guide-backdrop") this.closeGuide();
+      });
+      this.$("btn-auto-step").addEventListener("click", () => {
+        this.closeGuide();
+        this.cb.onAutoStep();
+      });
+      this.$("btn-timing-hit").addEventListener("click", () => this.cb.onTimingHit());
+      this.$("btn-timing-cancel").addEventListener("click", () => this.cb.onTimingCancel());
+      this.$("btn-event-ok").addEventListener("click", () => this.closeEvent());
       this.$("btn-blueprint-drawer").addEventListener("click", () => this.openSchedule());
       this.$("btn-drawer-close").addEventListener("click", () => this.closeSchedule());
       this.$("drawer-backdrop").addEventListener("click", (e) => {
@@ -191,12 +202,14 @@
         this.$("stage-fraction").textContent = `${totalParts} / ${totalParts}`;
         this.$("stage-progress-bar").style.width = "100%";
         this.$("stage-desc").textContent = "計測・検査ルーペ・塗装変更・家具配置・断熱/太陽光診断で細部まで楽しめます。";
+        this.$("stage-guide-box").classList.add("hidden");
         this.$("substep-strip").innerHTML = `<span class="sub-pill done">✓ 全14工程完了</span>`;
         this.$("btn-focus-next").classList.add("hidden");
         this.$("btn-auto-step").classList.add("hidden");
       } else {
         const stage = this.bp.stages[stageIdx];
         const sub = stage.substeps[subIdx];
+        const guide = GUIDE_DATA.getSubGuide(stageIdx, subIdx);
         const stageIds = stage.substeps.flatMap((s) => s.partIds);
         const stageDone = stageIds.filter((id) => built.has(id)).length;
         const subUnits = new Set(sub.partIds.map((id) => this.bp.partMap[id].groupId || id));
@@ -207,6 +220,9 @@
         this.$("stage-fraction").textContent = `${subDoneUnits.size} / ${subUnits.size}`;
         this.$("stage-progress-bar").style.width = `${(stageDone / stageIds.length) * 100}%`;
         this.$("stage-desc").textContent = stage.desc;
+        this.$("stage-guide-box").classList.remove("hidden");
+        this.$("stage-mode-badge").textContent = guide.badge;
+        this.$("stage-action-hint").textContent = guide.action;
 
         const strip = this.$("substep-strip");
         strip.innerHTML = "";
@@ -476,17 +492,134 @@
       this.$("settings-backdrop").classList.add("hidden");
     }
 
+    showActionRing(pt, ratio, label) {
+      const el = this.$("action-ring");
+      if (!pt || ratio <= 0) {
+        el.classList.add("hidden");
+        return;
+      }
+      el.classList.remove("hidden");
+      el.style.left = `${pt.x}px`;
+      el.style.top = `${pt.y}px`;
+      const arc = this.$("action-ring-arc");
+      arc.setAttribute("stroke-dashoffset", String(157.08 * (1 - M3.clamp(ratio, 0, 1))));
+      this.$("action-ring-label").textContent = label;
+    }
+
+    showTimingPanel(active, title = "", partName = "", needlePct = 50) {
+      const p = this.$("timing-panel");
+      p.classList.toggle("hidden", !active);
+      if (!active) return;
+      this.$("timing-title").textContent = title;
+      this.$("timing-part").textContent = partName;
+      this.$("timing-needle").style.left = `${needlePct}%`;
+    }
+
+    openGuide() {
+      const st = this.cb.getState();
+      const rank = GUIDE_DATA.getMasterRank(st.masterPts || 0, st.quality);
+      if (st.allDone) {
+        this.$("guide-modal-title").textContent = "完成！自由鑑賞・リフォームモード";
+        this.$("guide-action").textContent = "お好みの時間帯（朝〜夜）や素材変更、家具配置、レーザー計測でじっくり楽しめます。";
+        this.$("guide-why-text").textContent = "土台から全14工程を完遂しました。いつでも設定から更地に戻して別のデザインの家を建てられます！";
+      } else {
+        const sub = this.bp.stages[st.stageIdx].substeps[st.subIdx];
+        const g = GUIDE_DATA.getSubGuide(st.stageIdx, st.subIdx);
+        this.$("guide-modal-title").textContent = `${st.stageIdx + 1}. ${sub.name}（${g.badge}）`;
+        this.$("guide-action").textContent = g.action;
+        this.$("guide-why-text").textContent = g.why;
+      }
+      this.$("guide-rank-row").innerHTML = `
+        <div class="grade-box"><div class="grade-label">匠ランク</div><div class="grade-val">${rank}</div></div>
+        <div class="grade-box"><div class="grade-label">ご近所評価</div><div class="grade-val">${Math.round(st.neighbor || 0)}</div></div>
+        <div class="grade-box"><div class="grade-label">施主満足度</div><div class="grade-val">${Math.round(st.satisfaction || 0)}</div></div>
+      `;
+      const badges = st.badges || [];
+      this.$("guide-badges").innerHTML = badges.length
+        ? badges.map((b) => `<span class="event-badge-pill">🏅 ${b}</span>`).join("")
+        : `<span class="settings-hint">まだありません。工程を進めると楽しい現場イベントが発生します！</span>`;
+      this.$("guide-backdrop").classList.remove("hidden");
+    }
+
+    closeGuide() {
+      this.$("guide-backdrop").classList.add("hidden");
+    }
+
+    openEvent(ev, onChoice) {
+      this._eventDoneCb = null;
+      this.$("event-icon").textContent = ev.icon;
+      this.$("event-kicker").textContent = ev.kicker;
+      this.$("event-title").textContent = ev.title;
+      this.$("event-body").textContent = ev.body;
+      this.$("event-reply-box").classList.add("hidden");
+      const stampsBox = this.$("event-stamps");
+      const choicesBox = this.$("event-choices");
+      stampsBox.innerHTML = "";
+      choicesBox.innerHTML = "";
+
+      if (ev.isStampCheck) {
+        stampsBox.classList.remove("hidden");
+        choicesBox.classList.add("hidden");
+        let doneCount = 0;
+        ev.checks.forEach((chk) => {
+          const row = document.createElement("div");
+          row.className = "stamp-row";
+          row.innerHTML = `<span>${chk.label}</span><button class="stamp-btn">確認する</button>`;
+          const btn = row.querySelector("button");
+          btn.addEventListener("click", () => {
+            if (btn.classList.contains("stamped")) return;
+            btn.classList.add("stamped");
+            btn.textContent = "合格";
+            soundFX.play("stake");
+            doneCount++;
+            if (doneCount >= ev.checks.length) {
+              setTimeout(() => {
+                onChoice({ effect: ev.reward, reply: ev.reply });
+                this.$("event-reply-text").textContent = ev.reply;
+                this.$("event-reply-box").classList.remove("hidden");
+                soundFX.play("stage_complete");
+              }, 260);
+            }
+          });
+          stampsBox.appendChild(row);
+        });
+      } else {
+        stampsBox.classList.add("hidden");
+        choicesBox.classList.remove("hidden");
+        ev.choices.forEach((ch) => {
+          const b = document.createElement("button");
+          b.className = "event-choice-btn";
+          b.textContent = ch.label;
+          b.addEventListener("click", () => {
+            choicesBox.classList.add("hidden");
+            onChoice(ch);
+            this.$("event-reply-text").textContent = ch.reply;
+            this.$("event-reply-box").classList.remove("hidden");
+          });
+          choicesBox.appendChild(b);
+        });
+      }
+      this.$("event-backdrop").classList.remove("hidden");
+    }
+
+    closeEvent() {
+      this.$("event-backdrop").classList.add("hidden");
+      if (this.cb.onEventClosed) this.cb.onEventClosed();
+    }
+
     openComplete(quality, days, cost) {
       const d = this.cb.getDiagnostics();
-      const foundGrade = quality >= 92 ? "S (極上)" : quality >= 80 ? "A+" : "A";
+      const st = this.cb.getState();
+      const rank = GUIDE_DATA.getMasterRank(st.masterPts || 0, quality);
       this.$("cert-grades").innerHTML = `
-        <div class="grade-box"><div class="grade-label">耐震等級</div><div class="grade-val">等級 3</div></div>
-        <div class="grade-box"><div class="grade-label">断熱性能</div><div class="grade-val">等級 ${d.insulGrade}</div></div>
-        <div class="grade-box"><div class="grade-label">施工評価</div><div class="grade-val">${foundGrade}</div></div>
+        <div class="grade-box"><div class="grade-label">耐震 / 断熱</div><div class="grade-val">3 / 等級${d.insulGrade}</div></div>
+        <div class="grade-box"><div class="grade-label">匠ランク</div><div class="grade-val">${rank}</div></div>
+        <div class="grade-box"><div class="grade-label">施主満足度</div><div class="grade-val">${Math.round(st.satisfaction || 100)}</div></div>
       `;
       this.$("cert-metrics").innerHTML = `
         <span>総工期：<b>${Math.round(days)}日</b></span>
         <span>UA値：<b>${d.ua.toFixed(2)}</b></span>
+        <span>ご近所：<b>${Math.round(st.neighbor || 0)}</b></span>
         <span>概算費用：<b>¥${Math.round(cost).toLocaleString("ja-JP")}</b></span>
       `;
       this.$("complete-backdrop").classList.remove("hidden");
