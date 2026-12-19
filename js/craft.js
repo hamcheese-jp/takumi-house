@@ -38,8 +38,8 @@
       this.el.appendChild(body);
 
       switch (mode) {
-        case "screw":   this._initScrew(body); break;
-        case "trowel":  this._initTrowel(body); break;
+        case "screw":   this._initScrew(body, opts); break;
+        case "trowel":  this._initTrowel(body, opts); break;
         case "cut":     this._initCut(body, opts); break;
         case "level":   this._initLevel(body, opts); break;
         case "wire":    this._initWire(body); break;
@@ -66,9 +66,14 @@
     // ------------------------------------------------------------------
     // 1. SCREW / TIE-WIRE: Rotary Torque Dial (trace circle OR tap spin)
     // ------------------------------------------------------------------
-    _initScrew(body) {
+    _initScrew(body, opts = {}) {
+      const kind = opts.screwKind || "wrench";
+      const icon = kind === "hacker" ? "∞" : (kind === "driver" ? "⊕" : "⬡");
+      const subLabel = kind === "hacker" ? "結束ターン" : (kind === "driver" ? "ビス面一深度" : "締付トルク");
+      const btnText = kind === "hacker" ? "↻ 右回しで結束" : (kind === "driver" ? "↻ 右回しでビス留め" : "↻ 右回しで締付");
+      const doneText = kind === "hacker" ? "🌀 結束線 OK!" : (kind === "driver" ? "🌀 ビス面一 OK!" : "🔩 トルク締め OK!");
       body.innerHTML = `
-        <div class="craft-hint">指で円をなぞって回す（またはボタン連打で締め付け）</div>
+        <div class="craft-hint" id="screw-hint">時計回り（右回し）に指で円をなぞって締め付けよう！</div>
         <div class="screw-wrap">
           <div class="screw-dial" id="screw-dial">
             <svg viewBox="0 0 120 120" width="118" height="118">
@@ -76,12 +81,12 @@
               <circle id="screw-arc" cx="60" cy="60" r="46" fill="none" stroke="#ffd166" stroke-width="10"
                       stroke-linecap="round" stroke-dasharray="289.03" stroke-dashoffset="289.03" transform="rotate(-90 60 60)"/>
             </svg>
-            <div id="screw-bolt" class="screw-bolt">⬡</div>
+            <div id="screw-bolt" class="screw-bolt">${icon}</div>
           </div>
           <div class="screw-side">
             <div id="screw-pct" class="craft-big-val">0%</div>
-            <div class="craft-sub">締付トルク</div>
-            <button id="screw-tap" class="btn-primary craft-action-btn" type="button">↻ ぐっと回す</button>
+            <div class="craft-sub">${subLabel}</div>
+            <button id="screw-tap" class="btn-primary craft-action-btn" type="button">${btnText}</button>
           </div>
         </div>
       `;
@@ -89,8 +94,9 @@
       const arc = body.querySelector("#screw-arc");
       const bolt = body.querySelector("#screw-bolt");
       const pctEl = body.querySelector("#screw-pct");
+      const hintEl = body.querySelector("#screw-hint");
 
-      let progress = 0; // 0..1 (~1.35 full turns)
+      let progress = 0; // 0..1 (~1.25 clockwise turns)
       let angleRad = 0;
       let lastAng = null;
       let dragging = false;
@@ -104,17 +110,26 @@
         if (p >= 1) {
           this.cb.play("bolt");
           this.cb.vibrate([12, 24, 20]);
-          this._finish(5, "🔩 トルク締め OK!");
+          this._finish(5, doneText);
         }
       };
 
       const addTurn = (deltaRad) => {
-        if (deltaRad <= 0) return;
+        if (deltaRad <= 0) {
+          if (deltaRad < -0.08) {
+            hintEl.textContent = "逆回しです！時計回り（右回し）で締まります";
+            angleRad += deltaRad * 0.4;
+            progress = Math.max(0, progress + deltaRad / (Math.PI * 6));
+            update();
+          }
+          return;
+        }
+        hintEl.textContent = "時計回り（右回し）でギュッと締まってます！";
         angleRad += deltaRad;
         const prevStep = Math.floor(progress * 8);
         progress += deltaRad / (Math.PI * 2.5);
         if (Math.floor(progress * 8) > prevStep) {
-          this.cb.play("ratchet");
+          this.cb.play(kind === "hacker" ? "tie" : "ratchet");
           this.cb.vibrate(7);
         }
         update();
@@ -137,8 +152,8 @@
         while (d > Math.PI) d -= Math.PI * 2;
         while (d < -Math.PI) d += Math.PI * 2;
         lastAng = a;
-        // Reward turning clockwise (or either way forgivingly!)
-        addTurn(Math.abs(d));
+        // Authentic right-hand rule: clockwise tightens!
+        addTurn(d);
       });
       dial.addEventListener("pointerup", () => { dragging = false; lastAng = null; });
       dial.addEventListener("pointercancel", () => { dragging = false; lastAng = null; });
@@ -151,9 +166,12 @@
     // ------------------------------------------------------------------
     // 2. TROWEL: Concrete Vibrator + Plaster Float (pop bubbles & smooth!)
     // ------------------------------------------------------------------
-    _initTrowel(body) {
+    _initTrowel(body, opts = {}) {
+      const hint = opts.trowelKind === "stem"
+        ? "立ち上がり天端のレベラーをなぞって水平±1mmの鏡面に仕上げよう！"
+        : "バイブ＆トンボで生コン面をなぞり、気泡（ジャンカ）を消して平らに均そう！";
       body.innerHTML = `
-        <div class="craft-hint">生コンの表面をなぞってコテ均し！気泡を消して鏡面にしよう</div>
+        <div class="craft-hint">${hint}</div>
         <canvas class="craft-canvas" id="trowel-cv" width="320" height="104"></canvas>
         <div class="craft-footer">
           <div class="craft-meter-wrap"><div id="trowel-fill" class="craft-meter-fill"></div></div>
@@ -375,16 +393,17 @@
     // 4. LEVEL: Authentic Glass Spirit-Level Vial (気泡を中央にキープ!)
     // ------------------------------------------------------------------
     _initLevel(body, opts) {
-      const targetLabel = opts.slope ? "1/50排水勾配" : "0.0° 完璧垂直";
+      const isSlope = !!opts.slope;
+      const targetLabel = isSlope ? "勾配 1/50 (20mm/m)" : "0.0° 完璧垂直";
       body.innerHTML = `
-        <div class="craft-hint">スライダーを調整して気泡を中央の線に0.5秒キープしよう（${targetLabel}）</div>
+        <div class="craft-hint">スライダーを調整して${isSlope ? "排水勾配 1/50（約1.1°・20mm/m）" : "垂直 0.0°"}に0.5秒キープしよう</div>
         <div class="level-vial">
           <div class="level-line level-line-l"></div>
           <div class="level-line level-line-r"></div>
           <div id="level-bubble" class="level-bubble"></div>
         </div>
         <div class="level-readout">
-          <span id="level-deg" class="craft-big-val">+2.4°</span>
+          <span id="level-deg" class="craft-big-val">${isSlope ? "0 mm/m" : "+2.4°"}</span>
           <span id="level-lock" class="craft-sub">調整中…</span>
         </div>
         <input id="level-slider" class="level-slider" type="range" min="-100" max="100" value="${Math.random() > 0.5 ? 58 : -58}" />
@@ -394,7 +413,7 @@
       const lockEl = body.querySelector("#level-lock");
       const slider = body.querySelector("#level-slider");
 
-      const targetOffset = (Math.random() - 0.5) * 32; // slight hidden tilt per beam!
+      const targetOffset = isSlope ? 23 : (Math.random() - 0.5) * 32; // real 1/50 slope offset!
       let holdOk = 0;
       this.lastTime = performance.now();
 
@@ -406,7 +425,12 @@
         const wobble = Math.sin(now * 0.004) * 2.2;
         const posPct = M3.clamp(50 + (err + wobble) * 0.42, 8, 92);
         bubble.style.left = `${posPct}%`;
-        degEl.textContent = `${err >= 0 ? "+" : ""}${(err * 0.05).toFixed(1)}°`;
+        if (isSlope) {
+          const dropMm = Math.max(-20, Math.round(20 + err * 0.45));
+          degEl.textContent = `${dropMm} mm/m (${(dropMm * 0.057).toFixed(1)}°)`;
+        } else {
+          degEl.textContent = `${err >= 0 ? "+" : ""}${(err * 0.05).toFixed(1)}°`;
+        }
         const inZone = Math.abs(err) <= 9;
         bubble.classList.toggle("ok", inZone);
         if (inZone) {

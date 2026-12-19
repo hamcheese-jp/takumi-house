@@ -432,7 +432,12 @@
           this.craftPart = part;
           this.hoveredPart = null;
           this.ui.showTooltip(null);
-          this.craft.open(g.mode, g.badge, part.label, { foam: !!g.foam, slope: !!g.slope });
+          this.craft.open(g.mode, g.badge, part.label, {
+            foam: !!g.foam,
+            slope: !!g.slope,
+            screwKind: g.screwKind || "wrench",
+            trowelKind: g.trowelKind || "slab",
+          });
         }
         return;
       }

@@ -346,7 +346,7 @@
         preferredView: "full",
         substeps: [
           { name: "木杭打ち", tool: "かけや（木槌）", spec: "遣り方杭 12本", sound: "stake", color: "#c28f52", costPer: 18000, fxColor: "#9c7040", popLabel: "杭!" },
-          { name: "貫板・水糸", tool: "水糸・水平器", spec: "基準高 GL+0.40m", sound: "pop", color: "#f0b429", costPer: 12000, fxColor: "#ffe07d", popLabel: "ピン!" },
+          { name: "貫板・水糸", tool: "水糸・水平器", spec: "基準高 GL+380mm（基礎天端基準）", sound: "pop", color: "#f0b429", costPer: 12000, fxColor: "#ffe07d", popLabel: "ピン!" },
         ],
       });
 
@@ -541,7 +541,7 @@
         preferredView: "foundation",
         substeps: [
           { name: "外周型枠パネル", tool: "型枠パネル（せき板）", spec: "外周 25.5m / サポート付", sound: "formwork", color: "#d4a448", costPer: 28000, fxColor: "#d9b060", popLabel: "ガチッ" },
-          { name: "スペーサー配置", tool: "コンクリートサイコロ", spec: "かぶり厚 60mm 確保", sound: "tile", color: "#a8a9a6", costPer: 6000, fxColor: "#cbccc8", popLabel: "コツン" },
+          { name: "スペーサー配置", tool: "コンクリートサイコロ", spec: "底面かぶり厚60mm（側面40mm）", sound: "tile", color: "#a8a9a6", costPer: 6000, fxColor: "#cbccc8", popLabel: "コツン" },
         ],
       });
 
@@ -675,10 +675,10 @@
         days: 10,
         preferredView: "foundation",
         substeps: [
-          { name: "給排水 先行配管", tool: "VP排水管・給水/給湯管", spec: "キッチン・浴室・洗面・トイレ", sound: "pipe", color: "#2d7ec9", costPer: 38000, fxColor: "#63b3ed", popLabel: "スポッ" },
-          { name: "ベース生コン打設", tool: "生コンクリート 24N", spec: "スラブ厚 200mm", sound: "pour", color: "#7f8488", costPer: 68000, fxColor: "#9ca1a6", popLabel: "ドボッ" },
-          { name: "アンカーボルト設置", tool: "M12アンカー / HD金物", spec: "土台緊結ボルト", sound: "bolt", color: "#b7c0c9", costPer: 14000, fxColor: "#e2e8f0", popLabel: "セット!" },
-          { name: "立ち上がり打設・養生", tool: "立ち上がりコン（+7日養生）", spec: "基礎天端 GL+380mm", sound: "pour", color: "#8c9094", costPer: 52000, fxColor: "#c5c6c0", popLabel: "打設!", isCure: true },
+          { name: "給排水 先行配管", tool: "VP排水管・さや管ヘッダー", spec: "基礎貫通スリーブ・勾配1/50", sound: "pipe", color: "#2d7ec9", costPer: 38000, fxColor: "#63b3ed", popLabel: "スポッ" },
+          { name: "ベース生コン打設", tool: "生コン 24N・バイブ＆トンボ", spec: "スラブ厚 200mm（Fc24）", sound: "pour", color: "#7f8488", costPer: 68000, fxColor: "#9ca1a6", popLabel: "ドボッ" },
+          { name: "アンカーボルト設置", tool: "先付け治具・M12アンカー/HD", spec: "土台緊結ボルト芯出し", sound: "bolt", color: "#b7c0c9", costPer: 14000, fxColor: "#e2e8f0", popLabel: "セット!" },
+          { name: "立ち上がり打設・養生", tool: "立ち上がりコン・レベラー", spec: "基礎天端 GL+380mm（+7日養生）", sound: "pour", color: "#8c9094", costPer: 52000, fxColor: "#c5c6c0", popLabel: "打設!", isCure: true },
         ],
       });
 
