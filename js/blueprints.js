@@ -262,7 +262,7 @@
     ],
   };
 
-  function buildBlueprints() {
+  function buildBlueprints(plan) {
     const stages = [];
     const parts = [];
     let partSeq = 0;
@@ -1866,7 +1866,7 @@
       }
     }
 
-    return {
+    const bp = {
       M, HW, HD, SLAB_HW, SLAB_HD, PIT_HW, PIT_HD, DIG_COLS, DIG_ROWS, CELL_W, CELL_D,
       Y_DIG, Y_GRAVEL_TOP, Y_SLAB_TOP, Y_STEM_TOP, Y_SILL_TOP, Y_1F_SUB, Y_1F_FIN, Y_2F_FIN, Y_EAVE_TOP, RIDGE_Y,
       stages,
@@ -1877,6 +1877,7 @@
       getStyleItem,
       getPartSpec,
     };
+    return window.applyPlanExtras ? window.applyPlanExtras(bp, plan) : bp;
   }
 
   window.buildBlueprints = buildBlueprints;

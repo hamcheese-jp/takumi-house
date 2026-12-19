@@ -33,6 +33,11 @@
       this.$("btn-timing-hit").addEventListener("click", () => this.cb.onTimingHit());
       this.$("btn-timing-cancel").addEventListener("click", () => this.cb.onTimingCancel());
       this.$("btn-event-ok").addEventListener("click", () => this.closeEvent());
+      this.$("btn-replan").addEventListener("click", () => {
+        this.closeSettings();
+        this.cb.onOpenPlanning();
+      });
+      this._initPlanStudio();
       this.$("btn-blueprint-drawer").addEventListener("click", () => this.openSchedule());
       this.$("btn-drawer-close").addEventListener("click", () => this.closeSchedule());
       this.$("drawer-backdrop").addEventListener("click", (e) => {
@@ -120,6 +125,104 @@
       this.$("complete-backdrop").addEventListener("click", (e) => {
         if (e.target.id === "complete-backdrop") this.closeComplete();
       });
+    }
+
+    _initPlanStudio() {
+      this._planStep = 0;
+      const presets = {
+        hiraya:  { shape: "rect", floors: 1, roofType: "gable", carport: "single" },
+        classic: { shape: "rect", floors: 2, roofType: "gable", carport: "none" },
+        sky:     { shape: "rect", floors: 3, roofType: "flat",  carport: "wide" },
+        lshape:  { shape: "l_shape", floors: 2, roofType: "shed", carport: "single" },
+      };
+      document.querySelectorAll(".preset-btn[data-preset]").forEach((b) => {
+        b.addEventListener("click", () => {
+          const p = presets[b.dataset.preset];
+          if (p) {
+            this.cb.onPlanChange(p);
+            this._planStep = 1;
+            this.renderPlanStudio();
+          }
+        });
+      });
+      document.querySelectorAll(".plan-opts").forEach((grp) => {
+        const key = grp.dataset.planKey;
+        grp.querySelectorAll(".plan-opt").forEach((b) => {
+          b.addEventListener("click", () => {
+            const val = key === "floors" ? parseInt(b.dataset.val, 10) : b.dataset.val;
+            this.cb.onPlanChange({ [key]: val });
+            this.renderPlanStudio();
+          });
+        });
+      });
+      this.$("btn-plan-prev").addEventListener("click", () => {
+        this._planStep = Math.max(0, this._planStep - 1);
+        this.renderPlanStudio();
+      });
+      this.$("btn-plan-next").addEventListener("click", () => {
+        this._planStep = Math.min(2, this._planStep + 1);
+        this.renderPlanStudio();
+      });
+      this.$("btn-plan-approve").addEventListener("click", () => {
+        this.closePlanStudio();
+        this.cb.onPlanApprove();
+      });
+    }
+
+    openPlanStudio() {
+      this._planStep = 0;
+      this.$("title-screen").classList.add("hidden");
+      this.$("hud").classList.add("hidden");
+      this.$("plan-studio").classList.remove("hidden");
+      this.renderPlanStudio();
+    }
+
+    closePlanStudio() {
+      this.$("plan-studio").classList.add("hidden");
+    }
+
+    renderPlanStudio() {
+      const titles = ["1. 暮らし方のイメージ", "2. 形・階数・屋根・カーポート", "3. 見積確認・建築確認申請"];
+      this.$("plan-step-title").textContent = titles[this._planStep];
+      [0, 1, 2].forEach((i) => {
+        this.$(`plan-step-${i}`).classList.toggle("hidden", i !== this._planStep);
+      });
+      document.querySelectorAll(".pdot").forEach((d) => {
+        d.classList.toggle("active", parseInt(d.dataset.ps, 10) <= this._planStep);
+      });
+      this.$("btn-plan-prev").style.visibility = this._planStep === 0 ? "hidden" : "visible";
+      this.$("btn-plan-next").classList.toggle("hidden", this._planStep === 2);
+
+      const st = this.cb.getState();
+      const plan = st.plan || { shape: "rect", floors: 2, roofType: "gable", carport: "none" };
+      const bp = st.bp;
+      document.querySelectorAll(".plan-opts").forEach((grp) => {
+        const k = grp.dataset.planKey;
+        grp.querySelectorAll(".plan-opt").forEach((b) => {
+          const val = k === "floors" ? parseInt(b.dataset.val, 10) : b.dataset.val;
+          b.classList.toggle("active", plan[k] === val);
+        });
+      });
+      const diag = this.cb.getDiagnostics();
+      const shName = { rect: "長方形", l_shape: "L字型" }[plan.shape];
+      const rfName = { gable: "切妻屋根", shed: "片流れ", flat: "屋上テラス" }[plan.roofType];
+      const cpName = { none: "なし", single: "1台カーポート", wide: "2台木調SC" }[plan.carport];
+      const fhName = { none: "なし", electric: "電気式PTC", hotwater: "温水式LDK" }[plan.floorHeat || "none"];
+      const vtName = { type3: "第3種換気", type1: "第1種全熱交換" }[plan.vent || "type3"];
+      const smName = { grade3: "耐震等級3", damper: "耐震3＋制震ダンパー" }[plan.seismic || "grade3"];
+      this.$("plan-metrics").innerHTML = `
+        <span class="plan-metric-pill">${bp.floorAreaM2} m² (${bp.tsubo}坪)</span>
+        <span class="plan-metric-pill">建ぺい ${bp.coveragePct}% / 容積 ${bp.farPct}%</span>
+        <span class="plan-metric-pill">概算 ¥${Math.round(diag.totalPlan / 10000).toLocaleString("ja-JP")}万</span>
+      `;
+      this.$("plan-summary").innerHTML = `
+        <b>形状・規模</b>：${shName}（${plan.floors}階建・${rfName}・${bp.floorAreaM2}m²）<br>
+        <b>外構・駐車</b>：カーポート ${cpName}<br>
+        <b>快適・設備</b>：床暖 ${fhName} ／ 24h換気 ${vtName}<br>
+        <b>構造・耐震</b>：${smName}（建ぺい${bp.coveragePct}% / 容積${bp.farPct}%）<br>
+        <b>概算見積</b>：¥${Math.round(diag.totalPlan).toLocaleString("ja-JP")}
+        ${plan.floors === 3 ? "<br><b style='color:var(--indigo)'>※法20条：3階建ては許容応力度計算（構造計算）対象</b>" : ""}
+      `;
     }
 
     _initPwaInstall() {
@@ -238,6 +341,12 @@
         this.$("btn-focus-next").classList.remove("hidden");
         this.$("btn-auto-step").classList.remove("hidden");
       }
+
+      // Update floor-cutaway buttons dynamically to match actual house floors (1F / 2F / 3F)
+      const f3Btn = this.$("btn-view-f3");
+      const f2Btn = this.$("btn-view-f2");
+      if (f3Btn) f3Btn.classList.toggle("hidden", (this.cb.getState().plan?.floors || 2) < 3);
+      if (f2Btn) f2Btn.classList.toggle("hidden", (this.cb.getState().plan?.floors || 2) < 2);
 
       // View & tool states
       document.querySelectorAll(".view-btn[data-view]").forEach((btn) => {
@@ -414,12 +523,12 @@
         <div class="diag-card">
           <div class="diag-k">外皮平均熱貫流率 (UA値)</div>
           <div class="diag-v good">${d.ua.toFixed(2)}</div>
-          <div class="diag-sub">断熱等級 ${d.insulGrade} (${d.zehTag})</div>
+          <div class="diag-sub">断熱等級 ${d.insulGrade} (${d.zehTag})・C値約${d.cVal}</div>
         </div>
         <div class="diag-card">
-          <div class="diag-k">耐震等級・屋根荷重</div>
+          <div class="diag-k">耐震・制震性能</div>
           <div class="diag-v good">等級 3</div>
-          <div class="diag-sub">余裕率 ${d.seismicMargin}%（${d.roofName}）</div>
+          <div class="diag-sub">余裕率 ${d.seismicMargin}%（${d.seismicLabel}）</div>
         </div>
         <div class="diag-card">
           <div class="diag-k">太陽光 PV 発電</div>
@@ -427,11 +536,21 @@
           <div class="diag-sub">${d.hasSolar ? `年間削減約 ¥${d.pvSavings.toLocaleString("ja-JP")}` : "屋根材「太陽光付」で搭載可"}</div>
         </div>
         <div class="diag-card">
-          <div class="diag-k">延床面積・構造</div>
-          <div class="diag-v">79.5 m²</div>
-          <div class="diag-sub">木造軸組2階建 (910mm基準)</div>
+          <div class="diag-k">延床面積・設備</div>
+          <div class="diag-v">${d.floorAreaM2} m²</div>
+          <div class="diag-sub">${d.floors}階建 / 床暖:${d.floorHeatLabel} / ${d.ventLabel}</div>
         </div>
       `;
+
+      const lawBox = this.$("diag-law");
+      if (lawBox) {
+        lawBox.innerHTML = d.lawChecks.map((lc) => `
+          <div class="law-row">
+            <span><b>${lc.title}</b>：${lc.detail}</span>
+            <span class="law-badge">${lc.status}</span>
+          </div>
+        `).join("");
+      }
 
       const est = this.$("diag-estimate");
       est.innerHTML = d.trades.map((tr) => `

@@ -8,7 +8,11 @@
     constructor() {
       this.canvas = document.getElementById("gl-canvas");
       this.engine = new Engine3D(this.canvas);
-      this.bp = buildBlueprints();
+      this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", floorHeat: "none", vent: "type3", seismic: "grade3" };
+      this.bp = buildBlueprints(this.plan);
+      this.inPlanning = false;
+      this.craneYaw = 0; // live 3D mobile crane boom swing
+      this.craneDrop = 0.25; // live 3D cable extension
 
       this.built = new Set();
       this.animStart = new Map();
@@ -21,6 +25,7 @@
         vibrate: (ms) => { if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate(ms); } catch {} },
         onComplete: (bonusPts, label) => this._onCraftDone(bonusPts, label),
         onCancel: () => { this.craftPart = null; },
+        onCraneMove: (nx, ny) => { this.craneYaw = nx * 0.55; this.craneDrop = ny; },
       });
       this.lastSweepAt = 0;
 
@@ -41,6 +46,7 @@
       this.allDone = false;
       this.quality = 100;
       this.cost = 0;
+      this.eventCost = 0;
       this.days = 1;
       this.viewMode = "full";
       this.showScaffolding = true;
@@ -72,7 +78,10 @@
       this.keys = new Set();
 
       this.ui = new GameUI(this.bp, {
-        onStartNew: () => this.startNew(),
+        onStartNew: () => this.openPlanning(),
+        onOpenPlanning: () => this.openPlanning(),
+        onPlanChange: (patch) => this.applyPlanPreview(patch),
+        onPlanApprove: () => this.approvePlanAndStart(),
         onContinue: () => this.continueGame(),
         onFocusNext: () => this.focusRemaining(),
         onAutoStep: () => this.autoFinishSubstep(),
@@ -178,11 +187,13 @@
     saveGame() {
       if (this.inTitle) return;
       try {
+        this.cost = this.computeDiagnostics().totalDone;
         localStorage.setItem(SAVE_KEY, JSON.stringify({
           built: Array.from(this.built),
           styles: this.styles,
           quality: this.quality,
           cost: this.cost,
+          eventCost: this.eventCost,
           days: this.days,
           timeOfDay: this.engine.timeOfDay,
           placedDecor: this.placedDecor,
@@ -192,7 +203,8 @@
           neighbor: this.neighbor,
           satisfaction: this.satisfaction,
           hasCat: this.hasCat,
-          v: 3,
+          plan: this.plan,
+          v: 4,
         }));
       } catch {}
     }
@@ -202,6 +214,11 @@
         const raw = localStorage.getItem(SAVE_KEY);
         if (!raw) return false;
         const data = JSON.parse(raw);
+        if (data.plan) {
+          this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", ...data.plan };
+          this.bp = buildBlueprints(this.plan);
+          this.ui.bp = this.bp;
+        }
         this.resetState();
         // v1->v2 graceful migration: mark all valid saved IDs, and if Stage 12+ was already completed, auto-fill upgraded furniture
         for (const id of data.built || []) {
@@ -219,6 +236,7 @@
         if (typeof data.satisfaction === "number") this.satisfaction = data.satisfaction;
         if (typeof data.hasCat === "boolean") this.hasCat = data.hasCat;
         if (typeof data.quality === "number") this.quality = data.quality;
+        if (typeof data.eventCost === "number") this.eventCost = data.eventCost;
         if (typeof data.days === "number") this.days = data.days;
         if (typeof data.timeOfDay === "number") this.engine.timeOfDay = data.timeOfDay;
         this._syncCursorToBuilt();
@@ -252,6 +270,7 @@
       this.allDone = false;
       this.quality = 100;
       this.cost = 0;
+      this.eventCost = 0;
       this.days = 1;
       this.viewMode = "full";
       this.showScaffolding = true;
@@ -288,15 +307,50 @@
       this.showScaffolding = false;
     }
 
-    startNew() {
+    openPlanning() {
       soundFX.unlock(); soundFX.play("pop");
+      this.inTitle = false;
+      this.inPlanning = true;
+      this.allDone = false;
+      this.ui.openPlanStudio();
+      this._framePlanCamera();
+    }
+
+    _framePlanCamera() {
+      const c = this.engine.cam;
+      const f = this.plan.floors || 2;
+      c.tYaw = 0.62;
+      c.tPitch = this.plan.roofType === "flat" ? 0.56 : 0.44;
+      c.tDist = f === 3 ? 22.8 : (f === 1 ? 16.5 : 18.8);
+      c.tTarget = [0, f === 3 ? 3.8 : (f === 1 ? 1.4 : 2.5), this.plan.shape === "l_shape" ? -0.4 : 0.2];
+    }
+
+    applyPlanPreview(patch) {
+      soundFX.unlock(); soundFX.play("pop");
+      this.plan = { ...this.plan, ...patch };
+      this.bp = buildBlueprints(this.plan);
+      this.ui.bp = this.bp;
+      this._framePlanCamera();
+    }
+
+    approvePlanAndStart() {
+      soundFX.unlock(); soundFX.play("stage_complete");
+      this.inPlanning = false;
+      this.bp = buildBlueprints(this.plan);
+      this.ui.bp = this.bp;
       this.resetState();
       this.inTitle = false;
       this.ui.hideTitle();
       this.resetCamera(true);
       this.refreshUI();
-      this.ui.showBanner("着工！", "1. 遣り方・縄張り", "外周の木杭をトントン3回タップして打ち込みましょう");
+      this.ui.showBanner("建築確認済！着工", "1. 遣り方・縄張り", "カスタムプランの建築を土台から始めましょう！");
+      this.badges.push("建築確認済");
+      this.saveGame();
       this._queueEvents(0, 0, "before");
+    }
+
+    startNew() {
+      this.openPlanning();
     }
 
     continueGame() {
@@ -342,12 +396,14 @@
         this.engine.cam.tTarget = [0, 0.1, 0];
       } else if (v === "f1") this.engine.cam.tTarget = [0, 1.35, 0];
       else if (v === "f2") this.engine.cam.tTarget = [0, 4.0, 0];
-      else this.engine.cam.tTarget = [0, 2.2, 0.2];
+      else if (v === "f3") this.engine.cam.tTarget = [0, 6.7, 0];
+      else this.engine.cam.tTarget = [0, this.plan.floors === 3 ? 3.5 : 2.2, 0.2];
       this.refreshUI();
     }
 
     getUiState() {
       return {
+        plan: this.plan, bp: this.bp,
         stageIdx: this.stageIdx, subIdx: this.subIdx, built: this.built, allDone: this.allDone,
         quality: this.quality, cost: this.cost, days: this.days, viewMode: this.viewMode,
         showScaffolding: this.showScaffolding, autoOrbit: this.autoOrbit,
@@ -395,7 +451,7 @@
         if (eff.neighbor) this.neighbor += eff.neighbor;
         if (eff.satisfaction) this.satisfaction += eff.satisfaction;
         if (eff.masterPts) this.masterPts += eff.masterPts;
-        if (eff.cost) this.cost += eff.cost;
+        if (eff.cost) this.eventCost += eff.cost;
         if (eff.badge && !this.badges.includes(eff.badge)) this.badges.push(eff.badge);
         if (choice.styleSet) {
           this.styles = { ...this.styles, ...choice.styleSet };
@@ -423,7 +479,7 @@
       const uKey = part.groupId || part.id;
 
       // Never allow careless finger-drag wiping on precision / workbench tasks!
-      const workbenchModes = ["screw", "trowel", "cut", "level", "wire", "compact"];
+      const workbenchModes = ["screw", "trowel", "cut", "level", "wire", "compact", "crane"];
       if (isDrag && (g.mode === "hit" || g.mode === "hold" || g.mode === "timing" || workbenchModes.includes(g.mode))) return;
 
       if (workbenchModes.includes(g.mode)) {
@@ -437,6 +493,7 @@
             slope: !!g.slope,
             screwKind: g.screwKind || "wrench",
             trowelKind: g.trowelKind || "slab",
+            isRidge: !!g.isRidge,
           });
         }
         return;
@@ -563,18 +620,38 @@
       this.ui.showTimingPanel(false);
     }
 
-    refreshUI() { this.ui.updateHUD(this.getUiState()); }
+    refreshUI() {
+      this.cost = this.computeDiagnostics().totalDone;
+      this.ui.updateHUD(this.getUiState());
+    }
 
     // Live architectural performance & itemized cost estimate
     computeDiagnostics() {
       const roof = this.bp.getStyleItem(this.styles, "roof");
       const insul = this.bp.getStyleItem(this.styles, "insul");
       const sash = this.bp.getStyleItem(this.styles, "sash");
-      const ua = M3.clamp(insul.uaBase + (sash.uw - 1.35) * 0.14, 0.24, 0.72);
+      const ventBonus = this.plan.vent === "type1" ? -0.04 : 0;
+      const ua = M3.clamp(insul.uaBase + (sash.uw - 1.35) * 0.14 + ventBonus, 0.22, 0.72);
       const insulGrade = ua <= 0.26 ? 7 : ua <= 0.46 ? 6 : 5;
       const zehTag = insulGrade === 7 ? "G3最高等級" : insulGrade === 6 ? "HEAT20 G2" : "ZEH水準";
+      const cVal = insul.id === "insul_neoma" ? "0.4" : (insul.id === "insul_urethane" ? "0.6" : "1.2");
 
-      const seismicMargin = Math.round(138 - (roof.weight || 0.5) * 28);
+      const damperBonus = this.plan.seismic === "damper" ? 18 : 0;
+      const seismicMargin = Math.round(138 - (roof.weight || 0.5) * 28 + damperBonus);
+      const seismicLabel = this.plan.seismic === "damper" ? "耐震3＋制震" : roof.name;
+      const floorHeatLabel = { none: "なし", electric: "電気PTC", hotwater: "温水式" }[this.plan.floorHeat || "none"];
+      const ventLabel = this.plan.vent === "type1" ? "第1種全熱" : "第3種換気";
+
+      const cov = this.bp.coveragePct || 36.8;
+      const far = this.bp.farPct || 66.2;
+      const lawChecks = [
+        { title: "建ぺい率 / 容積率（法52・53条）", detail: `${cov}%（上限60%想定）/ ${far}%（上限200%想定）`, status: cov <= 60 && far <= 200 ? "✓ 適合" : "⚠ 要確認" },
+        { title: "24時間換気設備（法28条の2）", detail: `${ventLabel}（換気回数 0.5回/h以上確保）`, status: "✓ 適合" },
+        { title: "採光有効面積（法28条）", detail: "南面大開口サッシ等により居室床の1/7以上", status: "✓ 適合" },
+        { title: "階段寸法（施行令23条）", detail: this.plan.floors === 1 ? "平屋建（階段該当なし）" : "蹴上219mm(≤230)・踏面250mm(≥150)", status: "✓ 適合" },
+        { title: "構造規定（法20条）", detail: this.plan.floors === 3 ? "3階建：許容応力度計算（構造計算）対象" : "壁量計算＋N75剛床＋直下率確認済", status: "✓ 適合" },
+        { title: "省エネ基準（建築物省エネ法）", detail: `UA値 ${ua.toFixed(2)} / 断熱等級 ${insulGrade}（2025義務化基準超過）`, status: "✓ 適合" },
+      ];
       const sunY = Math.max(0, this.engine.getAtmosphere().sunDir[1]);
       const pvKw = roof.hasSolar ? roof.solarKw * M3.clamp(sunY * 1.15, 0, 1) * (1 - this.engine.getAtmosphere().night * 0.95) : 0;
       const pvSavings = roof.hasSolar ? Math.round(roof.solarKw * 1080 * 32) : 0;
@@ -601,18 +678,36 @@
         totalDone += done; totalPlan += plan;
         return { name: tb.name, done, plan };
       });
+      // Extra costs for custom equipment specs (floor heating / Type-1 vent / seismic damper / carport)
+      const optPlanCost =
+        (this.plan.floorHeat === "hotwater" ? 850000 : (this.plan.floorHeat === "electric" ? 550000 : 0)) +
+        (this.plan.vent === "type1" ? 950000 : 0) +
+        (this.plan.seismic === "damper" ? 680000 : 0) +
+        (this.plan.carport === "wide" ? 780000 : (this.plan.carport === "single" ? 360000 : 0));
+      if (optPlanCost > 0) {
+        trades.push({ name: "7. 特注仕様（床暖/換気/制震/CP）", done: optPlanCost, plan: optPlanCost });
+        totalDone += optPlanCost; totalPlan += optPlanCost;
+      }
       const decorCost = this.placedDecor.reduce((acc, d) => {
         const meta = this.bp.decorCatalog.find((c) => c.id === d.kind);
         return acc + (meta ? meta.price : 0);
       }, 0);
       if (decorCost > 0) {
-        trades.push({ name: "7. 追加家具・デコレーション", done: decorCost, plan: decorCost });
+        trades.push({ name: "8. 追加家具・デコレーション", done: decorCost, plan: decorCost });
         totalDone += decorCost; totalPlan += decorCost;
+      }
+      if (this.eventCost > 0) {
+        trades.push({ name: "9. 式典・検査・諸経費", done: this.eventCost, plan: this.eventCost });
+        totalDone += this.eventCost; totalPlan += this.eventCost;
       }
 
       return {
-        ua, insulGrade, zehTag, seismicMargin, roofName: roof.name,
+        ua, insulGrade, zehTag, cVal, seismicMargin, seismicLabel, roofName: roof.name,
+        floorHeatLabel, ventLabel, lawChecks,
         hasSolar: !!roof.hasSolar, pvKw, pvSavings,
+        floorAreaM2: this.bp.floorAreaM2 || 79.5,
+        tsubo: this.bp.tsubo || 24.0,
+        floors: this.plan.floors || 2,
         trades, totalDone, totalPlan,
         thermalMode: this.thermalMode, showGrid: this.showGrid,
       };
@@ -822,7 +917,7 @@
           const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.24 : 0);
           if (hit) {
             const g = GUIDE_DATA.getSubGuide(hit.stageIndex, hit.subIdx);
-            if (["hit", "timing", "hold", "screw", "trowel", "cut", "level", "wire", "compact"].includes(g.mode)) {
+            if (["hit", "timing", "hold", "screw", "trowel", "cut", "level", "wire", "compact", "crane"].includes(g.mode)) {
               // Tap/hold/workbench builds deliberately; dragging rotates camera instead of blind-sweeping!
               this.ptr.mode = "tap_or_orbit";
               this.ptr.pendingBuildPart = hit;
@@ -1140,15 +1235,21 @@
         if (l === "roof" || l === "roof_frame") return { visible: false, alphaMul: 0 };
         return { visible: true, alphaMul: 1 };
       }
-      if (v === "f2") {
+      if (v === "f3") {
         if (l === "roof" || l === "roof_frame") return { visible: false, alphaMul: 0 };
+        if (l === "f3_wall" && (part.pos[2] > 2.2 || part.pos[0] > 3.1)) return { visible: true, alphaMul: 0.14 };
+        if (part.groupId === "ext_downspouts") return { visible: false, alphaMul: 0 };
+        return { visible: true, alphaMul: 1 };
+      }
+      if (v === "f2") {
+        if (l === "roof" || l === "roof_frame" || l === "f3_frame" || l === "f3_wall" || l === "f3_int") return { visible: false, alphaMul: 0 };
         if (l === "f2_wall" && (part.pos[2] > 2.2 || part.pos[0] > 3.1)) return { visible: true, alphaMul: 0.14 };
         if (l === "f2_int" && part.pos[1] > 5.4 && part.tex === "white" && part.color === "#facc15" && (this.stageIdx >= 12 || this.allDone)) return { visible: false, alphaMul: 0 };
         if (part.groupId === "ext_downspouts") return { visible: false, alphaMul: 0 };
         return { visible: true, alphaMul: 1 };
       }
       if (v === "f1") {
-        if (l === "roof" || l === "roof_frame" || l === "f2_frame" || l === "f2_wall" || l === "f2_int") return { visible: false, alphaMul: 0 };
+        if (l === "roof" || l === "roof_frame" || l === "f2_frame" || l === "f2_wall" || l === "f2_int" || l === "f3_frame" || l === "f3_wall" || l === "f3_int") return { visible: false, alphaMul: 0 };
         if (l === "f1_wall" && (part.pos[2] > 2.2 || part.pos[0] > 3.1)) return { visible: true, alphaMul: 0.12 };
         if (l === "f1_int" && part.pos[1] > 2.8 && (this.stageIdx >= 12 || this.allDone)) return { visible: false, alphaMul: 0 };
         if (part.groupId === "ext_downspouts") return { visible: false, alphaMul: 0 };
@@ -1242,29 +1343,39 @@
       }
     }
 
-    // ---- Solar PV Array mounted on south roof slope ----
+    // ---- Solar PV Array adapting automatically to Gable / Shed / Flat Rooftop! ----
     _emitSolarPanels(eng) {
       const roofStyle = this.bp.getStyleItem(this.styles, "roof");
-      if (!roofStyle.hasSolar || this.viewMode === "foundation" || this.viewMode === "frame" || this.viewMode === "f1" || this.viewMode === "f2" || this.viewMode === "no_roof") return;
-      // Show only once Stage 11 roof finish exists
-      const roofBuilt = this.bp.stages[10].substeps[0].partIds.some((id) => this.built.has(id));
+      if (!roofStyle.hasSolar || ["foundation","frame","f1","f2","f3","no_roof"].includes(this.viewMode)) return;
+      const roofBuilt = this.inPlanning || this.bp.stages[10].substeps[0].partIds.some((id) => this.built.has(id));
       if (!roofBuilt) return;
-      const slopeAngle = Math.atan(0.42);
-      const slopeRun = this.bp.HD + 0.62;
-      const baseY = this.bp.RIDGE_Y - (slopeRun * 0.5) * 0.42 + 0.26;
+      const rt = this.plan.roofType || "gable";
+      const rBase = this.bp.roofBaseY || 6.06;
       const alpha = this.viewMode === "xray" ? 0.28 : 1.0;
-      for (const row of [-0.72, 0.72]) {
-        for (const col of [-2.4, -0.8, 0.8, 2.4]) {
-          eng.pushDraw({
-            pos: [col, baseY - row * 0.42, slopeRun * 0.5 + row],
-            size: [1.44, 0.045, 1.24],
-            rot: [slopeAngle, 0, 0],
-            tex: "solar_panel",
-            uvTile: 1.4,
-            worldUV: false,
-            spec: 0.85,
-            alpha,
-          });
+
+      if (rt === "gable") {
+        const slopeAngle = Math.atan(0.42);
+        const slopeRun = this.bp.HD + 0.62;
+        const baseY = rBase + this.bp.HD * 0.42 - (slopeRun * 0.5) * 0.42 + 0.26;
+        for (const row of [-0.72, 0.72]) {
+          for (const col of [-2.4, -0.8, 0.8, 2.4]) {
+            eng.pushDraw({ pos: [col, baseY - row * 0.42, slopeRun * 0.5 + row], size: [1.44, 0.045, 1.24], rot: [slopeAngle, 0, 0], tex: "solar_panel", uvTile: 1.4, worldUV: false, spec: 0.85, alpha });
+          }
+        }
+      } else if (rt === "shed") {
+        const run = this.bp.HD * 2 + 1.24;
+        const rise = 1.65;
+        const ang = -Math.atan2(rise, run);
+        const cy = rBase + rise * 0.5 + 0.30;
+        for (const row of [-1.2, 0.35, 1.85]) {
+          for (const col of [-2.2, -0.7, 0.8, 2.3]) {
+            eng.pushDraw({ pos: [col, cy + (row / run) * rise, row], size: [1.34, 0.045, 1.15], rot: [ang, 0, 0], tex: "solar_panel", uvTile: 1.4, worldUV: false, spec: 0.85, alpha });
+          }
+        }
+      } else {
+        // Flat rooftop: neat angled rack above pergola beams!
+        for (const col of [0.55, 1.95]) {
+          eng.pushDraw({ pos: [col, rBase + 2.66, -0.7], size: [1.22, 0.045, 1.45], rot: [0.30, 0, 0], tex: "solar_panel", uvTile: 1.4, worldUV: false, spec: 0.85, alpha });
         }
       }
     }
@@ -1277,13 +1388,31 @@
       const pitHW = bp.PIT_HW, pitHD = bp.PIT_HD;
 
       const skirtH = 0.65, apronY = -skirtH * 0.5, ext = 24;
-      for (const a of [
-        { pos: [0, apronY, -(pitHD + ext * 0.5)], size: [ext * 2, skirtH, ext] },
-        { pos: [0, apronY, (pitHD + 6.2) * 0.5], size: [ext * 2, skirtH, 6.2 - pitHD] },
-        { pos: [-(pitHW + ext * 0.5), apronY, 0], size: [ext, skirtH, pitHD * 2] },
-        { pos: [(pitHW + ext * 0.5), apronY, 0], size: [ext, skirtH, pitHD * 2] },
-      ]) {
-        eng.pushDraw({ pos: a.pos, size: a.size, tex: "grass", uvTile: 3.4, colorRgb: [0.95, 0.98, 0.92], spec: 0.02 });
+      const ax = bp.annexBox;
+      if (!ax) {
+        for (const a of [
+          { pos: [0, apronY, -(pitHD + ext * 0.5)], size: [ext * 2, skirtH, ext] },
+          { pos: [0, apronY, (pitHD + 6.2) * 0.5], size: [ext * 2, skirtH, 6.2 - pitHD] },
+          { pos: [-(pitHW + ext * 0.5), apronY, 0], size: [ext, skirtH, pitHD * 2] },
+          { pos: [(pitHW + ext * 0.5), apronY, 0], size: [ext, skirtH, pitHD * 2] },
+        ]) {
+          eng.pushDraw({ pos: a.pos, size: a.size, tex: "grass", uvTile: 3.4, colorRgb: [0.95, 0.98, 0.92], spec: 0.02 });
+        }
+      } else {
+        // L-shaped ground cutout framing main pit + NE annex pit cleanly!
+        for (const a of [
+          { pos: [0, apronY, -(pitHD + ext * 0.5) + (ax.z0 + pitHD)], size: [ext * 2, skirtH, ext] },
+          { pos: [0, apronY, (pitHD + 6.2) * 0.5], size: [ext * 2, skirtH, 6.2 - pitHD] },
+          { pos: [-(pitHW + ext * 0.5), apronY, 0], size: [ext, skirtH, pitHD * 2] },
+          { pos: [(pitHW + ext * 0.5), apronY, 0], size: [ext, skirtH, pitHD * 2] },
+          // Fill NW pocket next to annex wing
+          { pos: [(-pitHW + ax.x0) * 0.5, apronY, (ax.z0 - pitHD) * 0.5], size: [ax.x0 + pitHW, skirtH, -pitHD - ax.z0] },
+          // Fill narrow strip east of annex if any
+          { pos: [(ax.x1 + pitHW) * 0.5, apronY, (ax.z0 - pitHD) * 0.5], size: [Math.max(0.05, pitHW - ax.x1), skirtH, -pitHD - ax.z0] },
+        ]) {
+          eng.pushDraw({ pos: a.pos, size: a.size, tex: "grass", uvTile: 3.4, colorRgb: [0.95, 0.98, 0.92], spec: 0.02 });
+        }
+        eng.pushDraw({ pos: [(ax.x0 + ax.x1) * 0.5, bp.Y_DIG - 0.08, (ax.z0 + ax.z1) * 0.5], size: [ax.x1 - ax.x0 + 0.04, 0.16, ax.z1 - ax.z0 + 0.04], tex: "soil_sub", uvTile: 1.4, spec: 0.02 });
       }
       eng.pushDraw({ pos: [0, bp.Y_DIG - 0.08, 0], size: [pitHW * 2 + 0.04, 0.16, pitHD * 2 + 0.04], tex: "soil_sub", uvTile: 1.6, spec: 0.02 });
       const pwH = -bp.Y_DIG + 0.02, pwY = bp.Y_DIG * 0.5;
@@ -1347,15 +1476,39 @@
         for (const [cx, cz] of [[-4.4, 5.5], [4.6, 5.5]]) {
           eng.pushDraw({ shape: "cone", pos: [cx, 0.28, cz], size: [0.34, 0.56, 0.34], tex: "white", colorRgb: [0.94, 0.40, 0.14] });
         }
-        if (this.stageIdx <= 5) {
+        if (this.stageIdx <= 5 && !this.inPlanning) {
           const ex = -6.0, ez = 2.6;
+          const digBob = this.stageIdx === 1 ? Math.sin(t * 2.8) * 0.16 : 0;
           eng.pushDraw({ pos: [ex, 0.20, ez - 0.35], size: [1.35, 0.36, 0.26], tex: "white", colorRgb: [0.22, 0.23, 0.25] });
           eng.pushDraw({ pos: [ex, 0.20, ez + 0.35], size: [1.35, 0.36, 0.26], tex: "white", colorRgb: [0.22, 0.23, 0.25] });
           eng.pushDraw({ pos: [ex, 0.58, ez], size: [1.1, 0.46, 0.95], tex: "white", colorRgb: [0.95, 0.72, 0.12], spec: 0.3 });
           eng.pushDraw({ pos: [ex - 0.1, 1.08, ez], size: [0.68, 0.68, 0.72], tex: "white", colorRgb: [0.95, 0.72, 0.12], spec: 0.3 });
-          eng.pushDraw({ pos: [ex + 0.9, 1.05, ez], size: [1.35, 0.16, 0.18], rot: [0, 0, 0.55], tex: "white", colorRgb: [0.92, 0.68, 0.10] });
-          eng.pushDraw({ pos: [ex + 1.55, 0.78, ez], size: [0.16, 0.95, 0.16], rot: [0, 0, 0.35], tex: "white", colorRgb: [0.85, 0.62, 0.10] });
-          eng.pushDraw({ pos: [ex + 1.72, 0.25, ez], size: [0.42, 0.30, 0.46], tex: "white", colorRgb: [0.30, 0.32, 0.34] });
+          eng.pushDraw({ pos: [ex + 0.9, 1.05 + digBob * 0.5, ez], size: [1.35, 0.16, 0.18], rot: [0, 0, 0.55 + digBob], tex: "white", colorRgb: [0.92, 0.68, 0.10] });
+          eng.pushDraw({ pos: [ex + 1.55, 0.78 + digBob, ez], size: [0.16, 0.95, 0.16], rot: [0, 0, 0.35 - digBob * 0.5], tex: "white", colorRgb: [0.85, 0.62, 0.10] });
+          eng.pushDraw({ pos: [ex + 1.72, 0.25 + Math.max(0, digBob), ez], size: [0.42, 0.30, 0.46], tex: "white", colorRgb: [0.30, 0.32, 0.34] });
+        }
+        // LIVE 3D Mobile Truck Crane (ラフタークレーン) during Stage 8 Framing (建方)!
+        if (this.stageIdx === 7 && !this.inPlanning) {
+          const rx = -5.8, rz = 4.6;
+          const boomAng = 0.58 + this.craneYaw * 0.25;
+          const boomLen = this.plan.floors === 3 ? 11.4 : 8.6;
+          // Outriggers & carrier body
+          eng.pushDraw({ pos: [rx, 0.55, rz], size: [2.1, 0.52, 1.35], tex: "white", colorRgb: [0.92, 0.68, 0.10], spec: 0.35 });
+          for (const oz of [-1.05, 1.05]) {
+            eng.pushDraw({ pos: [rx, 0.25, rz + oz], size: [0.22, 0.50, 0.22], tex: "white", colorRgb: [0.26, 0.28, 0.32] });
+          }
+          // Rotating cab
+          eng.pushDraw({ pos: [rx - 0.1, 1.15, rz], size: [1.1, 0.78, 0.95], rot: [0, this.craneYaw, 0], tex: "white", colorRgb: [0.95, 0.74, 0.12], spec: 0.35 });
+          // Telescopic angled steel boom reaching over the house!
+          const rotY = this.craneYaw * 0.5;
+          const tipX = rx + Math.cos(rotY) * Math.cos(boomAng) * boomLen;
+          const tipY = 1.45 + Math.sin(boomAng) * boomLen;
+          const tipZ = rz - Math.sin(rotY) * Math.cos(boomAng) * boomLen;
+          eng.pushDraw({ pos: [(rx + tipX) * 0.5, (1.45 + tipY) * 0.5, (rz + tipZ) * 0.5], size: [boomLen, 0.36, 0.32], rot: [0, rotY, boomAng], tex: "white", colorRgb: [0.95, 0.72, 0.10], spec: 0.4 });
+          // Cable + hook hanging live from boom tip
+          const drop = 1.4 + this.craneDrop * 3.8;
+          eng.pushDraw({ pos: [tipX, tipY - drop * 0.5, tipZ], size: [0.045, drop, 0.045], tex: "white", colorRgb: [0.85, 0.88, 0.92] });
+          eng.pushDraw({ pos: [tipX, tipY - drop, tipZ], size: [0.28, 0.28, 0.28], tex: "white", colorRgb: [0.22, 0.24, 0.28] });
         }
       } else if (this.viewMode !== "foundation" && this.viewMode !== "xray") {
         const cx = 4.65, cz = 4.95;
@@ -1370,13 +1523,15 @@
         }
       }
 
-      // Scaffolding clearing balcony cleanly
-      if (this.showScaffolding && !this.allDone && this.stageIdx >= 7 && this.stageIdx <= 12 && (this.viewMode === "full" || this.viewMode === "no_roof")) {
+      // Scaffolding adapts cleanly to 1F / 2F / 3F height and clears balcony!
+      if (this.showScaffolding && !this.inPlanning && !this.allDone && this.stageIdx >= 7 && this.stageIdx <= 12 && (this.viewMode === "full" || this.viewMode === "no_roof")) {
         const sx = bp.HW + 1.32, sz = bp.HD + 1.34;
+        const scH = this.plan.floors === 3 ? 10.1 : (this.plan.floors === 1 ? 4.8 : 7.4);
         for (const [px, pz] of [[-sx,-sz],[0,-sz],[sx,-sz],[-sx,sz],[0,sz],[sx,sz],[-sx,0],[sx,0]]) {
-          eng.pushDraw({ shape: "cylinder", pos: [px, 3.7, pz], size: [0.06, 7.4, 0.06], tex: "white", colorRgb: [0.72, 0.76, 0.80], spec: 0.4 });
+          eng.pushDraw({ shape: "cylinder", pos: [px, scH * 0.5, pz], size: [0.06, scH, 0.06], tex: "white", colorRgb: [0.72, 0.76, 0.80], spec: 0.4 });
         }
-        for (const hy of [2.1, 4.1, 6.0]) {
+        const walkYs = this.plan.floors === 3 ? [2.1, 4.1, 6.1, 8.7] : (this.plan.floors === 1 ? [2.1, 3.6] : [2.1, 4.1, 6.0]);
+        for (const hy of walkYs) {
           eng.pushDraw({ pos: [0, hy, -sz], size: [sx * 2, 0.055, 0.34], tex: "white", colorRgb: [0.58, 0.63, 0.68], spec: 0.3 });
           eng.pushDraw({ pos: [0, hy, sz], size: [sx * 2, 0.055, 0.34], tex: "white", colorRgb: [0.58, 0.63, 0.68], spec: 0.3 });
           eng.pushDraw({ pos: [-sx, hy, 0], size: [0.34, 0.055, sz * 2], tex: "white", colorRgb: [0.58, 0.63, 0.68], spec: 0.3 });
@@ -1391,7 +1546,7 @@
       this.lastTime = now;
       const eng = this.engine;
 
-      if (this.inTitle || this.autoOrbit) eng.cam.tYaw += dt * (this.inTitle ? 0.14 : 0.24);
+      if (this.inTitle || this.inPlanning || this.autoOrbit) eng.cam.tYaw += dt * (this.inTitle ? 0.14 : (this.inPlanning ? 0.18 : 0.24));
       if (this.keys.has("q") || this.keys.has("arrowleft")) eng.cam.tYaw -= dt * 1.4;
       if (this.keys.has("e") || this.keys.has("arrowright")) eng.cam.tYaw += dt * 1.4;
       if (this.keys.has("arrowup")) eng.cam.tPitch = M3.clamp(eng.cam.tPitch + dt * 0.9, 0.14, 1.38);
@@ -1407,7 +1562,10 @@
       const pulse = 0.5 + 0.5 * Math.sin(eng.elapsed * 4.2);
 
       for (const part of this.bp.parts) {
-        const isBuilt = this.built.has(part.id);
+        // In live Pre-Construction Planning Studio, render the finished future house cleanly!
+        const isBuilt = this.inPlanning
+          ? (part.digCell === null && !part.hiddenBySub)
+          : this.built.has(part.id);
         if (part.digCell !== null) {
           if (!isBuilt) {
             const isActive = activeSet.has(part.id);

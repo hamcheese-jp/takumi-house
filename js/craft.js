@@ -44,6 +44,7 @@
         case "level":   this._initLevel(body, opts); break;
         case "wire":    this._initWire(body); break;
         case "compact": this._initCompact(body); break;
+        case "crane":   this._initCrane(body, opts); break;
         default:        this.close(true);
       }
     }
@@ -555,6 +556,149 @@
         if (prog >= 1) {
           this.cb.play("sub_complete");
           this._finish(6, "💥 締固め 100%!");
+          return;
+        }
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+
+    // ------------------------------------------------------------------
+    // 7. CRANE: Mobile Truck Crane Operator Console (建方・重機操縦!)
+    //    Swing boom left/right (with pendulum sway!) + winch down onto target!
+    // ------------------------------------------------------------------
+    _initCrane(body, opts = {}) {
+      const beamLabel = opts.isRidge ? "棟木（祝・上棟！）" : "構造梁・剛床パネル";
+      body.innerHTML = `
+        <div class="craft-hint">ラフタークレーンを操縦！左右で緑枠の真上へ旋回し、▼降ろすで${beamLabel}を着地させよう</div>
+        <canvas class="craft-canvas crane-canvas" id="crane-cv" width="320" height="122"></canvas>
+        <div class="crane-controls">
+          <button id="crane-left" class="btn-secondary crane-btn" type="button">◀ 左旋回</button>
+          <button id="crane-up" class="btn-secondary crane-btn" type="button">▲ 巻上</button>
+          <button id="crane-down" class="btn-primary crane-btn" type="button">▼ 降ろす</button>
+          <button id="crane-right" class="btn-secondary crane-btn" type="button">右旋回 ▶</button>
+        </div>
+      `;
+      const cv = body.querySelector("#crane-cv");
+      const ctx = cv.getContext("2d");
+
+      const targetX = 160 + (Math.random() > 0.5 ? 58 : -54);
+      const targetY = 98;
+      let boomX = 160 + (targetX > 160 ? -92 : 92);
+      let vx = 0;
+      let sway = 0, swayV = 0;
+      let cableLen = 28;
+      const held = { l: false, r: false, u: false, d: false };
+
+      const bindHold = (id, key) => {
+        const b = body.querySelector(id);
+        const on = (e) => { e.preventDefault(); held[key] = true; b.classList.add("pressing"); this.cb.onCraneInput && this.cb.onCraneInput(boomX / 320, cableLen / 82); };
+        const off = () => { held[key] = false; b.classList.remove("pressing"); };
+        b.addEventListener("pointerdown", on);
+        b.addEventListener("pointerup", off);
+        b.addEventListener("pointercancel", off);
+        b.addEventListener("pointerleave", off);
+      };
+      bindHold("#crane-left", "l");
+      bindHold("#crane-right", "r");
+      bindHold("#crane-up", "u");
+      bindHold("#crane-down", "d");
+
+      this.lastTime = performance.now();
+      const tick = (now) => {
+        if (!this.active || this.active.mode !== "crane") return;
+        const dt = Math.min(0.05, (now - this.lastTime) / 1000);
+        this.lastTime = now;
+
+        const dir = (held.r ? 1 : 0) - (held.l ? 1 : 0);
+        const ax = dir * 320;
+        vx = (vx + ax * dt) * Math.exp(-5.5 * dt);
+        boomX = M3.clamp(boomX + vx * dt, 44, 276);
+
+        // Realistic pendulum sway responding to boom acceleration
+        const swayAcc = -vx * 0.045 - sway * 16 - swayV * 3.0;
+        swayV += swayAcc * dt;
+        sway += swayV * dt;
+
+        if (held.d) cableLen = Math.min(84, cableLen + 46 * dt);
+        if (held.u) cableLen = Math.max(20, cableLen - 46 * dt);
+
+        const loadX = boomX + sway * (cableLen * 0.55);
+        const loadY = 16 + cableLen;
+        if (this.cb.onCraneMove) this.cb.onCraneMove((boomX - 160) / 120, cableLen / 84);
+
+        // Check soft touchdown onto green target!
+        const dx = Math.abs(loadX - targetX);
+        const dy = Math.abs(loadY - targetY);
+        const aligned = dx < 22;
+
+        // Draw crisp side-view crane scene
+        ctx.clearRect(0, 0, cv.width, cv.height);
+        // Sky + horizon
+        const sky = ctx.createLinearGradient(0, 0, 0, cv.height);
+        sky.addColorStop(0, "#1e3a5f");
+        sky.addColorStop(1, "#3b658c");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, cv.width, cv.height);
+
+        // Support posts silhouette
+        ctx.fillStyle = "#c8a06b";
+        ctx.fillRect(targetX - 36, targetY + 6, 12, 22);
+        ctx.fillRect(targetX + 24, targetY + 6, 12, 22);
+
+        // Glowing target landing slot
+        ctx.fillStyle = aligned ? "rgba(74,222,128,0.45)" : "rgba(255,209,102,0.28)";
+        ctx.strokeStyle = aligned ? "#4ade80" : "#ffd166";
+        ctx.lineWidth = 2;
+        ctx.fillRect(targetX - 34, targetY - 6, 68, 13);
+        ctx.strokeRect(targetX - 34, targetY - 6, 68, 13);
+
+        // Crane boom jib overhead
+        ctx.fillStyle = "#f59e0b";
+        ctx.fillRect(boomX - 24, 6, 48, 8);
+        ctx.strokeStyle = "#d97706";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(0, 44);
+        ctx.lineTo(boomX, 10);
+        ctx.stroke();
+
+        // Steel hoist cable & hook
+        ctx.strokeStyle = "#e2e8f0";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(boomX, 14);
+        ctx.lineTo(loadX, loadY - 7);
+        ctx.stroke();
+
+        // Hanging hinoki timber beam!
+        ctx.save();
+        ctx.translate(loadX, loadY);
+        ctx.rotate(sway * 0.015);
+        ctx.fillStyle = opts.isRidge ? "#ef4444" : "#e3be84";
+        ctx.strokeStyle = "#5c3d1e";
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(-30, -5, 60, 10);
+        ctx.strokeRect(-30, -5, 60, 10);
+        ctx.restore();
+
+        // Vertical alignment laser cue
+        if (aligned) {
+          ctx.save();
+          ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = "#4ade80";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(loadX, loadY + 6);
+          ctx.lineTo(targetX, targetY);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        if (aligned && dy < 7) {
+          this.cb.play("wood");
+          this.cb.vibrate([14, 24, 18]);
+          this._finish(8, opts.isRidge ? "🏗 祝・棟木着地！" : "🏗 玉掛け外し OK!");
           return;
         }
         this.rafId = requestAnimationFrame(tick);

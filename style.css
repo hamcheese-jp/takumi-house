@@ -529,10 +529,75 @@ button:active {
 .wire-btn.shake { animation: wShake 0.25s ease; background: #b91c1c; }
 @keyframes wShake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
 
-/* Rammer Compactor */
+/* Rammer Compactor & Crane Console */
 .compact-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .compact-wrap .craft-meter-wrap { flex: none; width: 100%; height: 12px; }
 .compact-btn.pressing { transform: scale(0.96); box-shadow: 0 0 18px rgba(255,209,102,0.85); }
+.crane-canvas { height: 122px; }
+.crane-controls { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 8px; }
+.crane-btn { padding: 9px 4px; font-size: 11px; font-weight: 800; touch-action: none; }
+.crane-btn.pressing { transform: scale(0.94); filter: brightness(1.15); }
+
+/* ========== Pre-Construction Planning Studio ========== */
+.plan-studio {
+  position: fixed;
+  left: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  width: min(410px, calc(100vw - 24px));
+  z-index: 48;
+  pointer-events: none;
+}
+.plan-card {
+  pointer-events: auto;
+  padding: 14px 16px 12px;
+  background: rgba(252, 249, 243, 0.94);
+  border: 1.5px solid rgba(182, 114, 56, 0.34);
+  max-height: 58dvh;
+  overflow-y: auto;
+}
+.plan-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+.plan-title { font-size: 17px; font-weight: 900; color: var(--ink); }
+.plan-step-dots { display: flex; gap: 5px; }
+.pdot {
+  width: 22px; height: 22px; border-radius: 50%; font-size: 11px; font-weight: 900;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(36,33,29,0.12); color: var(--ink-muted);
+}
+.pdot.active { background: var(--indigo); color: #fff; }
+.plan-metrics { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+.plan-metric-pill {
+  font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px;
+  background: var(--indigo-soft); color: var(--indigo); font-variant-numeric: tabular-nums;
+}
+.plan-note { font-size: 12px; line-height: 1.5; color: var(--ink-soft); margin-bottom: 9px; }
+.plan-presets { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.preset-btn {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  background: #fff; border: 1.5px solid var(--border); border-radius: 10px;
+  padding: 9px 10px; text-align: left; font-size: 12.5px; font-weight: 800; color: var(--ink);
+}
+.preset-btn small { font-size: 10px; font-weight: 600; color: var(--ink-muted); }
+.preset-btn:hover { border-color: var(--wood); }
+.plan-body { display: grid; gap: 7px; margin-bottom: 10px; }
+.plan-row { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.plan-lbl { font-size: 11.5px; font-weight: 800; color: var(--ink-soft); min-width: 68px; flex-shrink: 0; }
+.plan-opts { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; justify-content: flex-end; }
+.plan-opt {
+  padding: 6px 9px; border-radius: 8px; font-size: 11.5px; font-weight: 800;
+  background: rgba(255,255,255,0.82); border: 1.5px solid var(--border); color: var(--ink-soft);
+}
+.plan-opt.active { background: var(--indigo); border-color: var(--indigo); color: #fff; }
+.plan-summary {
+  background: rgba(255,255,255,0.85); border: 1px solid var(--border);
+  border-radius: 10px; padding: 9px 11px; font-size: 12px; line-height: 1.65; color: var(--ink);
+}
+.plan-approve-btn { width: 100%; background: linear-gradient(135deg, #c64b33, #a03824); }
+.plan-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--border); padding-top: 8px; }
+
+@media (max-width: 760px) {
+  .plan-studio { left: 10px; right: 10px; width: auto; bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .plan-card { max-height: 49dvh; padding: 11px 12px 10px; }
+}
 
 /* Foreman Notebook Modal */
 .guide-body { display: grid; gap: 11px; }
@@ -910,7 +975,14 @@ button:active {
 .diag-v.warn { color: var(--gold); }
 .diag-sub { font-size: 10.5px; color: var(--ink-soft); }
 .diag-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
-.diag-subhead { font-size: 12.5px; font-weight: 800; color: var(--ink); margin-bottom: 7px; }
+.diag-subhead { font-size: 12.5px; font-weight: 800; color: var(--ink); margin: 10px 0 7px; }
+.diag-law { display: grid; gap: 5px; margin-bottom: 10px; font-size: 11.5px; }
+.law-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: rgba(47, 125, 87, 0.08); border: 1px solid rgba(47, 125, 87, 0.24);
+  border-radius: 8px; padding: 6px 10px; color: var(--ink);
+}
+.law-badge { font-weight: 900; color: var(--jade); white-space: nowrap; }
 .diag-estimate { display: grid; gap: 4px; font-size: 12px; }
 .est-row {
   display: grid;
