@@ -1,0 +1,1275 @@
+// Main game loop, 3D scene composition, dynamic excavation pit, site props,
+// 6 architectural tools (build, laser measure, spec inspector, paint, decor, diagnostics),
+// solar PV roof array, 3D axis grid, cutaway/X-ray/thermal views, save/load & camera controls
+(function () {
+  const SAVE_KEY = "takumi_house_save_v1";
+
+  class HouseGame {
+    constructor() {
+      this.canvas = document.getElementById("gl-canvas");
+      this.engine = new Engine3D(this.canvas);
+      this.bp = buildBlueprints();
+
+      this.built = new Set();
+      this.animStart = new Map();
+      this.stageIdx = 0;
+      this.subIdx = 0;
+      this.allDone = false;
+      this.quality = 100;
+      this.cost = 0;
+      this.days = 1;
+      this.viewMode = "full";
+      this.showScaffolding = true;
+      this.autoOrbit = false;
+      this.guidesOn = true;
+      this.inTitle = true;
+
+      // Simulator tools state
+      this.activeTool = "build"; // build | measure | inspect | paint | decor
+      this.wideBrush = false;
+      this.showGrid = false;
+      this.thermalMode = false;
+      this.measures = [];
+      this.measurePending = null;
+      this.inspectedPart = null;
+      this.selectedDecor = "plant";
+      this.decorRot = 0;
+      this.decorHoverPos = null;
+      this.placedDecor = [];
+      this.decorSeq = 1;
+
+      this.styles = this._defaultStyles();
+      this.hoveredPart = null;
+      this.beaconTimer = 0;
+
+      this.ptr = { down: false, mode: null, x: 0, y: 0, lastX: 0, lastY: 0, moved: 0, isTouch: false };
+      this.activePointers = new Map(); // multi-touch pointerId -> { x, y, type }
+      this.pinchState = null; // { dist, midX, midY }
+      this.keys = new Set();
+
+      this.ui = new GameUI(this.bp, {
+        onStartNew: () => this.startNew(),
+        onContinue: () => this.continueGame(),
+        onFocusNext: () => this.focusRemaining(),
+        onAutoStep: () => this.autoFinishSubstep(),
+        onSetView: (v) => this.setView(v),
+        onSetTool: (tool) => this.setTool(tool),
+        onToggleBrush: () => {
+          soundFX.unlock(); soundFX.play("pop");
+          this.wideBrush = !this.wideBrush;
+          this.refreshUI();
+        },
+        onToggleGrid: () => {
+          soundFX.unlock(); soundFX.play("pop");
+          this.showGrid = !this.showGrid;
+          this.refreshUI();
+          if (!document.getElementById("diag-backdrop").classList.contains("hidden")) this.ui.openDiagnostics();
+        },
+        onToggleThermal: () => {
+          soundFX.unlock(); soundFX.play("pop");
+          this.thermalMode = !this.thermalMode;
+          this.refreshUI();
+        },
+        onClearMeasures: () => {
+          this.measures = [];
+          this.measurePending = null;
+          this.refreshUI();
+        },
+        onSelectDecor: (id) => {
+          soundFX.unlock(); soundFX.play("pop");
+          this.selectedDecor = id;
+          this.refreshUI();
+        },
+        onRotateDecor: () => {
+          soundFX.unlock(); soundFX.play("rotate");
+          this.decorRot += Math.PI * 0.25;
+        },
+        onClearDecor: () => {
+          this.placedDecor = [];
+          this.saveGame();
+          this.refreshUI();
+        },
+        onToggleScaffolding: () => { this.showScaffolding = !this.showScaffolding; this.refreshUI(); },
+        onToggleAutoOrbit: () => { this.autoOrbit = !this.autoOrbit; this.refreshUI(); },
+        onSetTime: (t) => { this.engine.timeOfDay = M3.clamp(t, 0, 1); this.refreshUI(); },
+        onSetStyle: (key, val) => {
+          soundFX.unlock(); soundFX.play("paint");
+          this.styles[key] = val;
+          this.saveGame();
+          this.refreshUI();
+        },
+        onToggleAudio: () => {
+          soundFX.unlock(); soundFX.enabled = !soundFX.enabled;
+          if (soundFX.enabled) soundFX.play("pop");
+          this.refreshUI();
+        },
+        onToggleGuides: () => { this.guidesOn = !this.guidesOn; this.refreshUI(); },
+        onResetCamera: () => this.resetCamera(),
+        onScreenshot: () => this.exportScreenshot(),
+        onResetAll: () => {
+          localStorage.removeItem(SAVE_KEY);
+          this.resetState();
+          this.inTitle = false;
+          this.ui.hideTitle();
+          this.refreshUI();
+          this.ui.showBanner("更地リセット", "新しい家づくりを開始！", "遣り方（木杭・水糸）から始めましょう");
+        },
+        getState: () => this.getUiState(),
+        getDiagnostics: () => this.computeDiagnostics(),
+      });
+
+      this.hasSave = this._checkSave();
+      this.ui.showTitle(this.hasSave);
+
+      // Framing for live title diorama
+      this.engine.cam.tYaw = 0.65; this.engine.cam.yaw = 0.65;
+      this.engine.cam.tPitch = 0.48; this.engine.cam.pitch = 0.48;
+      this.engine.cam.tDist = 18.8; this.engine.cam.dist = 18.8;
+      this.engine.cam.tTarget = [-1.1, 1.2, 0.2]; this.engine.cam.target = [-1.1, 1.2, 0.2];
+
+      this._bindInput();
+      this.lastTime = performance.now();
+      requestAnimationFrame((now) => this.loop(now));
+    }
+
+    _defaultStyles() {
+      const out = {};
+      for (const [k, opt] of Object.entries(this.bp.styleOptions)) out[k] = opt.default;
+      return out;
+    }
+
+    _checkSave() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        return Array.isArray(data.built) && data.built.length > 0;
+      } catch { return false; }
+    }
+
+    saveGame() {
+      if (this.inTitle) return;
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify({
+          built: Array.from(this.built),
+          styles: this.styles,
+          quality: this.quality,
+          cost: this.cost,
+          days: this.days,
+          timeOfDay: this.engine.timeOfDay,
+          placedDecor: this.placedDecor,
+          v: 2,
+        }));
+      } catch {}
+    }
+
+    loadGame() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return false;
+        const data = JSON.parse(raw);
+        this.resetState();
+        // v1->v2 graceful migration: mark all valid saved IDs, and if Stage 12+ was already completed, auto-fill upgraded furniture
+        for (const id of data.built || []) {
+          if (this.bp.partMap[id]) this.built.add(id);
+        }
+        if ((data.v || 1) < 2 && data.built && data.built.length >= 700) {
+          for (const p of this.bp.parts) this.built.add(p.id);
+        }
+        if (data.styles) this.styles = { ...this._defaultStyles(), ...data.styles };
+        if (Array.isArray(data.placedDecor)) this.placedDecor = data.placedDecor;
+        if (typeof data.quality === "number") this.quality = data.quality;
+        if (typeof data.days === "number") this.days = data.days;
+        if (typeof data.timeOfDay === "number") this.engine.timeOfDay = data.timeOfDay;
+        this._syncCursorToBuilt();
+        // Always derive cost directly from exact built trade breakdown so HUD & Estimate modal match 100%!
+        this.cost = this.computeDiagnostics().totalDone;
+        return true;
+      } catch { return false; }
+    }
+
+    resetState() {
+      this.built.clear();
+      this.animStart.clear();
+      this.stageIdx = 0;
+      this.subIdx = 0;
+      this.allDone = false;
+      this.quality = 100;
+      this.cost = 0;
+      this.days = 1;
+      this.viewMode = "full";
+      this.showScaffolding = true;
+      this.autoOrbit = false;
+      this.activeTool = "build";
+      this.wideBrush = false;
+      this.thermalMode = false;
+      this.measures = [];
+      this.measurePending = null;
+      this.inspectedPart = null;
+      this.placedDecor = [];
+      this.styles = this._defaultStyles();
+      this.engine.timeOfDay = 0.38;
+      this.hoveredPart = null;
+      this.beaconTimer = 0;
+      this.ui.showInspector(null);
+    }
+
+    _syncCursorToBuilt() {
+      for (let s = 0; s < this.bp.stages.length; s++) {
+        const st = this.bp.stages[s];
+        for (let ss = 0; ss < st.substeps.length; ss++) {
+          if (st.substeps[ss].partIds.some((id) => !this.built.has(id))) {
+            this.stageIdx = s;
+            this.subIdx = ss;
+            this.allDone = false;
+            return;
+          }
+        }
+      }
+      this.allDone = true;
+      this.stageIdx = this.bp.stages.length - 1;
+      this.subIdx = this.bp.stages[this.stageIdx].substeps.length - 1;
+      this.showScaffolding = false;
+    }
+
+    startNew() {
+      soundFX.unlock(); soundFX.play("pop");
+      this.resetState();
+      this.inTitle = false;
+      this.ui.hideTitle();
+      this.resetCamera(true);
+      this.refreshUI();
+      this.ui.showBanner("着工！", "1. 遣り方・縄張り", "外周の木杭をクリック・ドラッグして打ち込みましょう");
+    }
+
+    continueGame() {
+      soundFX.unlock(); soundFX.play("pop");
+      this.loadGame();
+      this.inTitle = false;
+      this.ui.hideTitle();
+      this.viewMode = this.allDone ? "full" : this.bp.stages[this.stageIdx].preferredView;
+      this.resetCamera(true);
+      this.refreshUI();
+    }
+
+    setTool(tool) {
+      soundFX.unlock(); soundFX.play("pop");
+      this.activeTool = tool;
+      this.measurePending = null;
+      if (tool !== "inspect") this.ui.showInspector(null);
+      if (tool !== "decor") this.decorHoverPos = null;
+      this.refreshUI();
+    }
+
+    resetCamera(forActive = false) {
+      const c = this.engine.cam;
+      if (this.allDone || !forActive) {
+        c.tYaw = 0.62; c.tPitch = 0.50; c.tDist = 18.2; c.tTarget = [0, 2.3, 0.2];
+        return;
+      }
+      if (this.stageIdx <= 6) {
+        c.tYaw = 0.68; c.tPitch = 0.66; c.tDist = 14.5; c.tTarget = [0, 0.0, 0.0];
+      } else if (this.stageIdx <= 10) {
+        c.tYaw = 0.64; c.tPitch = 0.44; c.tDist = 17.5; c.tTarget = [0, 2.8, 0.0];
+      } else if (this.stageIdx <= 12) {
+        c.tYaw = 0.52; c.tPitch = 0.62; c.tDist = 14.8; c.tTarget = [0, this.viewMode === "f2" ? 4.0 : 1.7, 0.0];
+      } else {
+        c.tYaw = 0.58; c.tPitch = 0.48; c.tDist = 19.2; c.tTarget = [0, 2.1, 0.5];
+      }
+    }
+
+    setView(v) {
+      this.viewMode = v;
+      if (v === "foundation") {
+        this.engine.cam.tPitch = Math.max(0.62, this.engine.cam.tPitch);
+        this.engine.cam.tTarget = [0, 0.1, 0];
+      } else if (v === "f1") this.engine.cam.tTarget = [0, 1.35, 0];
+      else if (v === "f2") this.engine.cam.tTarget = [0, 4.0, 0];
+      else this.engine.cam.tTarget = [0, 2.2, 0.2];
+      this.refreshUI();
+    }
+
+    getUiState() {
+      return {
+        stageIdx: this.stageIdx, subIdx: this.subIdx, built: this.built, allDone: this.allDone,
+        quality: this.quality, cost: this.cost, days: this.days, viewMode: this.viewMode,
+        showScaffolding: this.showScaffolding, autoOrbit: this.autoOrbit,
+        timeOfDay: this.engine.timeOfDay, audioOn: soundFX.enabled, guidesOn: this.guidesOn,
+        styles: this.styles, activeTool: this.activeTool, wideBrush: this.wideBrush,
+        showGrid: this.showGrid, thermalMode: this.thermalMode,
+        selectedDecor: this.selectedDecor, measurePending: !!this.measurePending,
+      };
+    }
+
+    refreshUI() { this.ui.updateHUD(this.getUiState()); }
+
+    // Live architectural performance & itemized cost estimate
+    computeDiagnostics() {
+      const roof = this.bp.getStyleItem(this.styles, "roof");
+      const insul = this.bp.getStyleItem(this.styles, "insul");
+      const sash = this.bp.getStyleItem(this.styles, "sash");
+      const ua = M3.clamp(insul.uaBase + (sash.uw - 1.35) * 0.14, 0.24, 0.72);
+      const insulGrade = ua <= 0.26 ? 7 : ua <= 0.46 ? 6 : 5;
+      const zehTag = insulGrade === 7 ? "G3最高等級" : insulGrade === 6 ? "HEAT20 G2" : "ZEH水準";
+
+      const seismicMargin = Math.round(138 - (roof.weight || 0.5) * 28);
+      const sunY = Math.max(0, this.engine.getAtmosphere().sunDir[1]);
+      const pvKw = roof.hasSolar ? roof.solarKw * M3.clamp(sunY * 1.15, 0, 1) * (1 - this.engine.getAtmosphere().night * 0.95) : 0;
+      const pvSavings = roof.hasSolar ? Math.round(roof.solarKw * 1080 * 32) : 0;
+
+      const tradeBuckets = [
+        { name: "1. 仮設・土工・ベタ基礎", stages: [0, 1, 2, 3, 4, 5, 6] },
+        { name: "2. 木工事・構造軸組", stages: [7, 8] },
+        { name: "3. サッシ・防水・屋根・外壁", stages: [9, 10] },
+        { name: "4. 電気配線・断熱・ボード", stages: [11] },
+        { name: "5. 内装・階段・キッチン・家具", stages: [12] },
+        { name: "6. 外構・設備・植栽", stages: [13] },
+      ];
+      let totalDone = 0, totalPlan = 0;
+      const trades = tradeBuckets.map((tb) => {
+        let done = 0, plan = 0;
+        for (const sIdx of tb.stages) {
+          for (const sub of this.bp.stages[sIdx].substeps) {
+            const units = new Set(sub.partIds.map((id) => this.bp.partMap[id].groupId || id));
+            const doneUnits = new Set(sub.partIds.filter((id) => this.built.has(id)).map((id) => this.bp.partMap[id].groupId || id));
+            plan += units.size * sub.costPer;
+            done += doneUnits.size * sub.costPer;
+          }
+        }
+        totalDone += done; totalPlan += plan;
+        return { name: tb.name, done, plan };
+      });
+      const decorCost = this.placedDecor.reduce((acc, d) => {
+        const meta = this.bp.decorCatalog.find((c) => c.id === d.kind);
+        return acc + (meta ? meta.price : 0);
+      }, 0);
+      if (decorCost > 0) {
+        trades.push({ name: "7. 追加家具・デコレーション", done: decorCost, plan: decorCost });
+        totalDone += decorCost; totalPlan += decorCost;
+      }
+
+      return {
+        ua, insulGrade, zehTag, seismicMargin, roofName: roof.name,
+        hasSolar: !!roof.hasSolar, pvKw, pvSavings,
+        trades, totalDone, totalPlan,
+        thermalMode: this.thermalMode, showGrid: this.showGrid,
+      };
+    }
+
+    getActiveSub() {
+      if (this.allDone) return null;
+      return this.bp.stages[this.stageIdx].substeps[this.subIdx];
+    }
+
+    getRemainingParts() {
+      const sub = this.getActiveSub();
+      if (!sub) return [];
+      return sub.partIds.filter((id) => !this.built.has(id)).map((id) => this.bp.partMap[id]);
+    }
+
+    isSubCompleted(sIdx, subIdx) {
+      if (this.allDone) return true;
+      if (this.stageIdx > sIdx) return true;
+      if (this.stageIdx === sIdx && this.subIdx > subIdx) return true;
+      return this.bp.stages[sIdx].substeps[subIdx].partIds.every((id) => this.built.has(id));
+    }
+
+    focusRemaining() {
+      const rem = this.getRemainingParts();
+      if (!rem.length) return;
+      this.beaconTimer = 3.5;
+      let sx = 0, sy = 0, sz = 0;
+      for (const p of rem) { sx += p.pos[0]; sy += p.pos[1]; sz += p.pos[2]; }
+      this.engine.cam.tTarget = [sx / rem.length, sy / rem.length, sz / rem.length];
+      soundFX.unlock(); soundFX.play("pop");
+    }
+
+    autoFinishSubstep() {
+      if (this.allDone) return;
+      soundFX.unlock();
+      const rem = this.getRemainingParts();
+      if (!rem.length) return;
+      this.quality = Math.max(72, this.quality - 1.4);
+      rem.forEach((p, idx) => {
+        setTimeout(() => { if (!this.built.has(p.id)) this.placePart(p, true); }, Math.min(idx * 22, 460));
+      });
+    }
+
+    placePart(part, silent = false) {
+      if (this.built.has(part.id)) return;
+      const sub = this.bp.stages[part.stageIndex].substeps[part.subIdx];
+      let targets = part.groupId
+        ? sub.partIds.map((id) => this.bp.partMap[id]).filter((p) => p.groupId === part.groupId && !this.built.has(p.id))
+        : [part];
+
+      // Wide brush sweeps neighboring unbuilt active parts inside 1.25m radius!
+      if (!silent && this.wideBrush && !part.groupId) {
+        const extra = sub.partIds
+          .map((id) => this.bp.partMap[id])
+          .filter((p) => !this.built.has(p.id) && p.id !== part.id && M3.dist(p.pos, part.pos) < 1.35);
+        targets = targets.concat(extra);
+      }
+
+      const addedGroups = new Set();
+      for (const bpItem of targets) {
+        this.built.add(bpItem.id);
+        this.animStart.set(bpItem.id, this.engine.elapsed);
+        addedGroups.add(bpItem.groupId || bpItem.id);
+      }
+      this.cost += sub.costPer * addedGroups.size;
+
+      if (!silent || Math.random() < 0.35) soundFX.play(sub.sound);
+      if (!silent && this.ptr.isTouch && navigator.vibrate) {
+        try { navigator.vibrate(10); } catch {}
+      }
+      this.engine.spawnParticles(part.pos, part.digCell !== null ? 9 : 7, sub.fxColor, {
+        speed: part.digCell !== null ? 3.2 : 2.2,
+        upBias: part.digCell !== null ? 2.8 : 1.9,
+        size: part.digCell !== null ? 0.11 : 0.08,
+      });
+
+      const sp = this.engine.worldToScreen(part.pos);
+      if (sp && (!silent || Math.random() < 0.25)) {
+        this.ui.spawnFloat(sub.popLabel, sp.x, sp.y - 12, sub.color === "#f0b429" ? "#ffe999" : "#ffffff");
+      }
+
+      const leftIds = sub.partIds.filter((id) => !this.built.has(id));
+      if (!leftIds.length) {
+        this._advanceSubstep();
+      } else {
+        if (this.viewMode === "f1" && leftIds.every((id) => this.bp.partMap[id].layer === "f2_int")) {
+          this.setView("f2");
+        }
+        this.saveGame();
+        this.refreshUI();
+      }
+    }
+
+    _advanceSubstep() {
+      const stage = this.bp.stages[this.stageIdx];
+      const nextSub = this.subIdx + 1;
+      if (nextSub < stage.substeps.length) {
+        this.subIdx = nextSub;
+        const nsub = stage.substeps[nextSub];
+        this.days += stage.days / stage.substeps.length;
+        soundFX.play("sub_complete");
+        if (nsub.autoView) this.setView(nsub.autoView);
+        this.ui.showBanner(`工程 ${this.stageIdx + 1} 進行中`, `次：${nsub.name}`, nsub.spec || nsub.tool, 1700);
+      } else {
+        const nextStage = this.stageIdx + 1;
+        this.days += 1.5;
+        if (this.stageIdx === 7) {
+          this.engine.spawnParticles([0, 7.2, 0], 45, "#ffd166", { rainbow: true, speed: 6.5, upBias: 4.5, gravity: 4.5, life: 1.6, size: 0.12 });
+          soundFX.play("grand_complete");
+        } else if (nextStage >= this.bp.stages.length) {
+          this.engine.spawnParticles([0, 6.2, 1.5], 60, "#ffd166", { rainbow: true, speed: 7.5, upBias: 5.0, gravity: 4.2, life: 2.0, size: 0.13 });
+          soundFX.play("grand_complete");
+        } else {
+          soundFX.play("stage_complete");
+        }
+        if (nextStage >= this.bp.stages.length) {
+          this.allDone = true;
+          this.showScaffolding = false;
+          this.viewMode = "full";
+          this.engine.cam.tYaw = 0.62; this.engine.cam.tPitch = 0.42;
+          this.engine.cam.tDist = 18.8; this.engine.cam.tTarget = [0, 2.3, 0.4];
+          this.saveGame();
+          this.refreshUI();
+          setTimeout(() => this.ui.openComplete(this.quality, this.days, this.cost), 900);
+          return;
+        }
+        this.ui.showBanner(`工程 ${this.stageIdx + 1} 完了！`, stage.title, stage.completeNote, 2600);
+        this.stageIdx = nextStage;
+        this.subIdx = 0;
+        const ns = this.bp.stages[nextStage];
+        if (ns.preferredView) this.viewMode = ns.preferredView;
+        if (ns.index === 13) this.showScaffolding = false;
+        this.resetCamera(true);
+      }
+      this.saveGame();
+      this.refreshUI();
+    }
+
+    exportScreenshot() {
+      const a = document.createElement("a");
+      a.download = `takumi-house-${Date.now()}.png`;
+      a.href = this.canvas.toDataURL("image/png");
+      a.click();
+      this.ui.showBanner("撮影完了", "スクリーンショットを保存しました", "PNG画像をダウンロードしました", 1800);
+    }
+
+    // ---- Input Binding (Desktop Mouse + Full Smartphone Multi-Touch!) ----
+    _bindInput() {
+      const canvas = this.canvas;
+      canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+      const getPinchMetrics = () => {
+        const pts = Array.from(this.activePointers.values());
+        if (pts.length < 2) return null;
+        const a = pts[0], b = pts[1];
+        return {
+          dist: Math.max(12, Math.hypot(b.x - a.x, b.y - a.y)),
+          midX: (a.x + b.x) * 0.5,
+          midY: (a.y + b.y) * 0.5,
+        };
+      };
+
+      canvas.addEventListener("pointerdown", (e) => {
+        if (this.inTitle) return;
+        soundFX.unlock();
+        try { canvas.setPointerCapture(e.pointerId); } catch {}
+        const isTouch = e.pointerType === "touch";
+        this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+        this.ptr.isTouch = isTouch;
+
+        // 2+ fingers => enter smooth pinch-zoom + 2-finger pan mode immediately!
+        if (this.activePointers.size >= 2) {
+          this.ptr.mode = "pinch";
+          this.pinchState = getPinchMetrics();
+          this.autoOrbit = false;
+          this.ui.showTooltip(null);
+          return;
+        }
+
+        this.ptr.down = true;
+        this.ptr.x = e.clientX; this.ptr.y = e.clientY;
+        this.ptr.lastX = e.clientX; this.ptr.lastY = e.clientY;
+        this.ptr.moved = 0;
+
+        if (e.button === 2 || e.button === 1 || e.shiftKey) {
+          this.ptr.mode = e.shiftKey ? "pan" : "orbit";
+          canvas.classList.add("orbiting");
+          return;
+        }
+
+        if (this.activeTool === "build" && !this.allDone) {
+          const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.16 : 0);
+          if (hit) { this.ptr.mode = "build"; this.placePart(hit); return; }
+        }
+        if (this.activeTool === "build") {
+          this.ptr.mode = "orbit";
+          canvas.classList.add("orbiting");
+          return;
+        }
+        // For measure / inspect / paint / decor, differentiate tap vs drag-orbit on pointerup
+        this.ptr.mode = "tap_or_orbit";
+      });
+
+      canvas.addEventListener("pointermove", (e) => {
+        if (this.activePointers.has(e.pointerId)) {
+          this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY, type: e.pointerType });
+        }
+        const isTouch = e.pointerType === "touch";
+        this.ptr.x = e.clientX; this.ptr.y = e.clientY;
+        const dx = e.clientX - this.ptr.lastX;
+        const dy = e.clientY - this.ptr.lastY;
+        this.ptr.lastX = e.clientX; this.ptr.lastY = e.clientY;
+        if (this.inTitle) return;
+
+        // Multi-touch pinch zoom + 2-finger pan
+        if (this.ptr.mode === "pinch" && this.activePointers.size >= 2) {
+          const m = getPinchMetrics();
+          if (m && this.pinchState) {
+            const ratio = this.pinchState.dist / m.dist;
+            this.engine.cam.tDist = M3.clamp(this.engine.cam.tDist * ratio, 6.2, 34.0);
+            const mdx = m.midX - this.pinchState.midX;
+            const mdy = m.midY - this.pinchState.midY;
+            const c = this.engine.cam;
+            const s = c.dist * 0.0014;
+            const rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
+            c.tTarget[0] -= rx * mdx * s;
+            c.tTarget[2] -= rz * mdx * s;
+            c.tTarget[1] = M3.clamp(c.tTarget[1] + mdy * s, -0.5, 7.0);
+            this.pinchState = m;
+          }
+          return;
+        }
+
+        if (this.ptr.down) {
+          const tapThresh = isTouch ? 12 : 6;
+          this.ptr.moved += Math.hypot(dx, dy);
+          if (this.ptr.mode === "tap_or_orbit" && this.ptr.moved > tapThresh) {
+            this.ptr.mode = "orbit";
+            canvas.classList.add("orbiting");
+          }
+          if (this.ptr.mode === "orbit") {
+            this.autoOrbit = false;
+            this.engine.cam.tYaw -= dx * 0.0072;
+            this.engine.cam.tPitch = M3.clamp(this.engine.cam.tPitch + dy * 0.0066, 0.14, 1.38);
+            this.ui.showTooltip(null);
+            return;
+          }
+          if (this.ptr.mode === "pan") {
+            const c = this.engine.cam;
+            const s = c.dist * 0.0014;
+            const rx = Math.cos(c.yaw), rz = -Math.sin(c.yaw);
+            c.tTarget[0] -= rx * dx * s;
+            c.tTarget[2] -= rz * dx * s;
+            c.tTarget[1] = M3.clamp(c.tTarget[1] + dy * s, -0.5, 7.0);
+            return;
+          }
+          if (this.ptr.mode === "build") {
+            const hit = this.pickActivePart(e.clientX, e.clientY, isTouch ? 0.16 : 0);
+            if (hit) this.placePart(hit);
+            this.hoveredPart = hit;
+            return;
+          }
+        }
+
+        // Skip sticky hover tooltip for touch fingers
+        if (isTouch) return;
+
+        // Hover feedback per tool (mouse/pen)
+        if (this.activeTool === "build") {
+          const hit = this.allDone ? null : this.pickActivePart(e.clientX, e.clientY);
+          this.hoveredPart = hit;
+          if (hit) {
+            this.ui.showTooltip(hit, e.clientX, e.clientY, this.bp.stages[hit.stageIndex].substeps[hit.subIdx].name);
+            canvas.style.cursor = "pointer";
+          } else {
+            this.ui.showTooltip(null);
+            canvas.style.cursor = "grab";
+          }
+        } else if (this.activeTool === "inspect" || this.activeTool === "paint") {
+          const hit = this.pickBuiltPart(e.clientX, e.clientY);
+          this.hoveredPart = hit ? hit.part : null;
+          if (hit) {
+            const hint = this.activeTool === "inspect"
+              ? "クリックで詳細仕様・実寸を表示"
+              : (hit.part.styleKey ? "クリックで次の実在素材へ切替" : "この部材は塗装非対応");
+            this.ui.showTooltip(hit.part, e.clientX, e.clientY, this.activeTool === "inspect" ? "検査ルーペ" : "仕上げ塗装", hint);
+            canvas.style.cursor = "pointer";
+          } else {
+            this.ui.showTooltip(null);
+            canvas.style.cursor = "crosshair";
+          }
+        } else if (this.activeTool === "decor") {
+          this.decorHoverPos = this.pickPlacementSurface(e.clientX, e.clientY);
+          this.ui.showTooltip(null);
+          canvas.style.cursor = "crosshair";
+        } else {
+          this.hoveredPart = null;
+          this.ui.showTooltip(null);
+          canvas.style.cursor = "crosshair";
+        }
+      });
+
+      const endPtr = (e) => {
+        const isTouch = e.pointerType === "touch";
+        const tapThresh = isTouch ? 12 : 6;
+        const wasSingle = this.activePointers.size <= 1;
+        this.activePointers.delete(e.pointerId);
+
+        if (this.activePointers.size < 2) {
+          this.pinchState = null;
+          if (this.ptr.mode === "pinch" && this.activePointers.size === 1) {
+            const rem = this.activePointers.values().next().value;
+            this.ptr.lastX = rem.x; this.ptr.lastY = rem.y;
+            this.ptr.mode = "orbit";
+            return;
+          }
+        }
+
+        if (wasSingle && this.ptr.mode === "tap_or_orbit" && this.ptr.moved <= tapThresh) {
+          this._handleToolTap(e.clientX, e.clientY, isTouch ? 0.14 : 0);
+        }
+        if (this.activePointers.size === 0) {
+          this.ptr.down = false;
+          this.ptr.mode = null;
+          canvas.classList.remove("orbiting");
+        }
+      };
+      canvas.addEventListener("pointerup", endPtr);
+      canvas.addEventListener("pointercancel", (e) => {
+        this.activePointers.delete(e.pointerId);
+        if (this.activePointers.size === 0) {
+          this.pinchState = null;
+          this.ptr.down = false;
+          this.ptr.mode = null;
+          canvas.classList.remove("orbiting");
+        }
+      });
+
+      canvas.addEventListener("wheel", (e) => {
+        e.preventDefault();
+        const factor = e.deltaY > 0 ? 1.1 : 0.91;
+        this.engine.cam.tDist = M3.clamp(this.engine.cam.tDist * factor, 6.2, 34.0);
+      }, { passive: false });
+
+      window.addEventListener("keydown", (e) => {
+        const k = e.key.toLowerCase();
+        this.keys.add(k);
+        if (k === "r" && this.activeTool === "decor") {
+          soundFX.unlock(); soundFX.play("rotate");
+          this.decorRot += Math.PI * 0.25;
+        }
+      });
+      window.addEventListener("keyup", (e) => this.keys.delete(e.key.toLowerCase()));
+    }
+
+    _handleToolTap(clientX, clientY, extraPad = 0) {
+      if (this.activeTool === "inspect") {
+        const hit = this.pickBuiltPart(clientX, clientY, extraPad);
+        if (hit) {
+          this.inspectedPart = hit.part;
+          soundFX.play("inspect");
+          if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate(8); } catch {}
+          this.ui.showInspector(hit.part, this.styles);
+        } else {
+          this.inspectedPart = null;
+          this.ui.showInspector(null);
+        }
+      } else if (this.activeTool === "paint") {
+        const hit = this.pickBuiltPart(clientX, clientY, extraPad);
+        if (hit && hit.part.styleKey) {
+          const opt = this.bp.styleOptions[hit.part.styleKey];
+          const curIdx = opt.items.findIndex((i) => i.id === this.styles[hit.part.styleKey]);
+          const next = opt.items[(curIdx + 1) % opt.items.length];
+          this.styles[hit.part.styleKey] = next.id;
+          soundFX.play("paint");
+          if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate(12); } catch {}
+          this.engine.spawnParticles(hit.point, 10, next.color, { speed: 2.2, upBias: 1.5, size: 0.08 });
+          this.ui.spawnFloat(`🎨 ${next.name}`, clientX, clientY - 12, "#fff");
+          this.saveGame();
+          this.refreshUI();
+        }
+      } else if (this.activeTool === "measure") {
+        const pt = this.pickWorldPoint(clientX, clientY, extraPad);
+        if (!pt) return;
+        soundFX.play("measure");
+        if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate(8); } catch {}
+        if (!this.measurePending) {
+          this.measurePending = pt;
+        } else {
+          const d = M3.dist(this.measurePending, pt);
+          const mm = Math.round(d * 1000);
+          const label = `${mm.toLocaleString("ja-JP")} mm` + (mm >= 1700 ? ` (${(d / 1.82).toFixed(1)}間)` : "");
+          this.measures.push({ a: this.measurePending, b: pt, label });
+          if (this.measures.length > 8) this.measures.shift();
+          this.measurePending = null;
+        }
+        this.refreshUI();
+      } else if (this.activeTool === "decor") {
+        const pos = this.pickPlacementSurface(clientX, clientY);
+        if (!pos) return;
+        const meta = this.bp.decorCatalog.find((c) => c.id === this.selectedDecor);
+        this.placedDecor.push({ id: `d_${this.decorSeq++}`, kind: this.selectedDecor, pos, rot: this.decorRot });
+        this.cost += meta ? meta.price : 15000;
+        soundFX.play("place_decor");
+        if (this.ptr.isTouch && navigator.vibrate) try { navigator.vibrate(14); } catch {}
+        this.engine.spawnParticles(pos, 8, "#f0e2c6", { speed: 1.8, upBias: 1.5, size: 0.07 });
+        this.ui.spawnFloat(`${meta.icon} ${meta.name}`, clientX, clientY - 14, "#fff");
+        this.saveGame();
+        this.refreshUI();
+      }
+    }
+
+    pickActivePart(clientX, clientY, extraPad = 0) {
+      const rem = this.getRemainingParts();
+      if (!rem.length) return null;
+      const { ro, rd } = this.engine.screenToRay(clientX, clientY);
+      let best = null, bestT = Infinity;
+      for (const p of rem) {
+        const hitPos = p.digCell !== null ? [p.pos[0], -0.29, p.pos[2]] : p.pos;
+        const t = M3.rayOBB(ro, rd, hitPos, p.size, p.rot, p.pad + extraPad);
+        if (t !== null && t < bestT) { bestT = t; best = p; }
+      }
+      return best;
+    }
+
+    pickBuiltPart(clientX, clientY, extraPad = 0) {
+      const { ro, rd } = this.engine.screenToRay(clientX, clientY);
+      let best = null, bestT = Infinity;
+      for (const p of this.bp.parts) {
+        if (!this.built.has(p.id) || p.digCell !== null) continue;
+        const vis = this._layerVis(p);
+        if (!vis.visible || vis.alphaMul < 0.25) continue;
+        const t = M3.rayOBB(ro, rd, p.pos, p.size, p.rot, 0.02 + extraPad);
+        if (t !== null && t < bestT) { bestT = t; best = p; }
+      }
+      if (!best) return null;
+      return { part: best, t: bestT, point: M3.add(ro, M3.scale(rd, bestT)) };
+    }
+
+    pickWorldPoint(clientX, clientY, extraPad = 0) {
+      const hit = this.pickBuiltPart(clientX, clientY, extraPad);
+      if (hit) {
+        // Snap gently to 10mm for clean architectural measurements
+        return hit.point.map((v) => Math.round(v * 100) / 100);
+      }
+      const { ro, rd } = this.engine.screenToRay(clientX, clientY);
+      if (Math.abs(rd[1]) < 1e-4) return null;
+      const t = -ro[1] / rd[1];
+      if (t < 0) return null;
+      const pt = M3.add(ro, M3.scale(rd, t));
+      return [Math.round(pt[0] * 100) / 100, 0, Math.round(pt[2] * 100) / 100];
+    }
+
+    pickPlacementSurface(clientX, clientY) {
+      const { ro, rd } = this.engine.screenToRay(clientX, clientY);
+      if (Math.abs(rd[1]) < 1e-4) return null;
+      // Pick height matching current cutaway view!
+      let planeY = 0.0;
+      if (this.viewMode === "f2") planeY = this.bp.Y_2F_FIN;
+      else if (this.viewMode === "f1") planeY = this.bp.Y_1F_FIN;
+      const t = (planeY - ro[1]) / rd[1];
+      if (t < 0) return null;
+      const p = M3.add(ro, M3.scale(rd, t));
+      if (Math.abs(p[0]) > 7.5 || Math.abs(p[2]) > 6.5) return null;
+      // Elevate onto wood deck if placing over deck in full view
+      if (this.viewMode === "full" && p[0] > -0.3 && p[0] < 3.6 && p[2] > 2.75 && p[2] < 4.55) {
+        return [p[0], 0.48, p[2]];
+      }
+      return [p[0], planeY, p[2]];
+    }
+
+    // ---- Scene Visibility & Cutaway Rules ----
+    _layerVis(part) {
+      const v = this.viewMode;
+      const l = part.layer;
+
+      if (part.hiddenBySub) {
+        if (part.hiddenBySub.stageIndex === 6 && part.hiddenBySub.subIdx === 0) {
+          if (this.stageIdx >= 6 || this.allDone) return { visible: false, alphaMul: 0 };
+        } else if (this.isSubCompleted(part.hiddenBySub.stageIndex, part.hiddenBySub.subIdx)) {
+          return { visible: false, alphaMul: 0 };
+        }
+      }
+
+      if (v === "full") return { visible: true, alphaMul: 1 };
+      if (v === "no_roof") {
+        if (l === "roof" || l === "roof_frame") return { visible: false, alphaMul: 0 };
+        return { visible: true, alphaMul: 1 };
+      }
+      if (v === "f2") {
+        if (l === "roof" || l === "roof_frame") return { visible: false, alphaMul: 0 };
+        if (l === "f2_wall" && (part.pos[2] > 2.2 || part.pos[0] > 3.1)) return { visible: true, alphaMul: 0.14 };
+        if (l === "f2_int" && part.pos[1] > 5.4 && part.tex === "white" && part.color === "#facc15" && (this.stageIdx >= 12 || this.allDone)) return { visible: false, alphaMul: 0 };
+        if (part.groupId === "ext_downspouts") return { visible: false, alphaMul: 0 };
+        return { visible: true, alphaMul: 1 };
+      }
+      if (v === "f1") {
+        if (l === "roof" || l === "roof_frame" || l === "f2_frame" || l === "f2_wall" || l === "f2_int") return { visible: false, alphaMul: 0 };
+        if (l === "f1_wall" && (part.pos[2] > 2.2 || part.pos[0] > 3.1)) return { visible: true, alphaMul: 0.12 };
+        if (l === "f1_int" && part.pos[1] > 2.8 && (this.stageIdx >= 12 || this.allDone)) return { visible: false, alphaMul: 0 };
+        if (part.groupId === "ext_downspouts") return { visible: false, alphaMul: 0 };
+        return { visible: true, alphaMul: 1 };
+      }
+      if (v === "frame") {
+        if (l === "roof" || l === "f1_wall" || l === "f2_wall" || l === "f1_int" || l === "f2_int") return { visible: false, alphaMul: 0 };
+        return { visible: true, alphaMul: 1 };
+      }
+      if (v === "foundation") {
+        if (l === "rebar" || l === "pipe" || l === "form") return { visible: true, alphaMul: 1 };
+        if (l === "found") return { visible: true, alphaMul: part.pos[1] < -0.15 ? 0.34 : 0.68 };
+        if (l === "f1_frame" && part.pos[1] < 0.7) return { visible: true, alphaMul: 0.25 };
+        return { visible: false, alphaMul: 0 };
+      }
+      if (v === "xray") {
+        if (l === "rebar" || l === "pipe") return { visible: true, alphaMul: 1 };
+        return { visible: true, alphaMul: 0.22 };
+      }
+      return { visible: true, alphaMul: 1 };
+    }
+
+    // ---- Draw Extra Placed Real-World Decor Items ----
+    _emitDecorItem(eng, d, isGhost = false, nightGlow = 0) {
+      const [x, y, z] = d.pos;
+      const ry = d.rot || 0;
+      const push = (o) => {
+        const lx = o.off[0], ly = o.off[1], lz = o.off[2];
+        const rx = lx * Math.cos(ry) + lz * Math.sin(ry);
+        const rz = -lx * Math.sin(ry) + lz * Math.cos(ry);
+        eng.pushDraw({
+          shape: o.shape || "box",
+          pos: [x + rx, y + ly, z + rz],
+          size: o.size,
+          rot: [o.rot ? o.rot[0] : 0, ry + (o.rot ? o.rot[1] : 0), o.rot ? o.rot[2] : 0],
+          tex: o.tex || "white",
+          colorRgb: isGhost ? [0.25, 0.78, 1.0] : M3.hexToRgb(o.color || "#ffffff"),
+          alpha: isGhost ? 0.55 : (o.alpha ?? 1),
+          emissive: isGhost ? [0.1, 0.35, 0.55] : (o.emissive || null),
+          spec: o.spec ?? 0.12,
+          isGhost, noShadow: isGhost, unlit: isGhost,
+        });
+      };
+
+      switch (d.kind) {
+        case "plant":
+          push({ shape: "cylinder", off: [0, 0.22, 0], size: [0.32, 0.44, 0.32], color: "#ebe6dc" });
+          push({ shape: "cylinder", off: [0, 0.68, 0], size: [0.06, 0.56, 0.06], tex: "wood_dark" });
+          push({ shape: "sphere", off: [0, 1.08, 0], size: [0.68, 0.60, 0.68], tex: "grass", color: "#5e9e4c" });
+          break;
+        case "floor_lamp":
+          push({ shape: "cylinder", off: [0, 0.04, 0], size: [0.32, 0.05, 0.32], color: "#3d3c3a" });
+          push({ shape: "cylinder", off: [0, 0.78, 0], size: [0.04, 1.48, 0.04], color: "#c29d52", spec: 0.7 });
+          push({ shape: "cylinder", off: [0, 1.52, 0], size: [0.38, 0.28, 0.38], color: "#fff1cc", emissive: M3.scale([1.0, 0.78, 0.38], 0.25 + nightGlow * 0.75) });
+          if (!isGhost && nightGlow > 0.2) eng.pushLight([x, y + 1.45, z], M3.scale([1.0, 0.78, 0.42], nightGlow * 0.55));
+          break;
+        case "parasol":
+          push({ shape: "cylinder", off: [0, 0.06, 0], size: [0.46, 0.12, 0.46], color: "#4a4e54" });
+          push({ shape: "cylinder", off: [0, 1.22, 0], size: [0.06, 2.32, 0.06], tex: "wood_dark" });
+          push({ shape: "cone", off: [0, 2.32, 0], size: [2.25, 0.52, 2.25], color: "#ebe3d5" });
+          break;
+        case "bbq":
+          push({ off: [0, 0.42, 0], size: [0.85, 0.80, 0.52], color: "#34383d", spec: 0.35 });
+          push({ off: [0, 0.86, 0], size: [0.82, 0.12, 0.50], color: "#1d2024", spec: 0.5 });
+          push({ shape: "cylinder", off: [0, 0.96, -0.05], rot: [0, 0, Math.PI * 0.5], size: [0.42, 0.62, 0.42], color: "#b64230", spec: 0.4 });
+          break;
+        case "planter":
+          push({ off: [0, 0.24, 0], size: [1.15, 0.48, 0.46], tex: "wood_cedar" });
+          push({ off: [0, 0.44, 0], size: [1.05, 0.12, 0.36], tex: "soil_top" });
+          for (const fx of [-0.36, 0, 0.36]) {
+            push({ shape: "sphere", off: [fx, 0.58, 0], size: [0.28, 0.24, 0.28], color: fx === 0 ? "#f2a2b6" : "#f7d469" });
+          }
+          break;
+        case "bicycle":
+          push({ shape: "cylinder", off: [-0.46, 0.30, 0], rot: [Math.PI * 0.5, 0, 0], size: [0.58, 0.06, 0.58], color: "#222428" });
+          push({ shape: "cylinder", off: [0.46, 0.30, 0], rot: [Math.PI * 0.5, 0, 0], size: [0.58, 0.06, 0.58], color: "#222428" });
+          push({ off: [0, 0.56, 0], size: [0.88, 0.06, 0.06], color: "#3d6b82", spec: 0.4 });
+          push({ off: [0.36, 0.78, 0], size: [0.06, 0.44, 0.42], color: "#cfd6dc" });
+          push({ off: [-0.22, 0.74, 0], size: [0.22, 0.08, 0.16], color: "#7d4f2e" });
+          break;
+        case "stool_set":
+          push({ shape: "cylinder", off: [0, 0.42, 0], size: [0.36, 0.06, 0.36], tex: "wood_hinoki" });
+          for (const [lx, lz] of [[-0.1, -0.1], [0.1, -0.1], [0, 0.12]]) {
+            push({ shape: "cylinder", off: [lx, 0.20, lz], size: [0.045, 0.40, 0.045], tex: "wood_hinoki" });
+          }
+          break;
+        case "cushion":
+          push({ shape: "cylinder", off: [0, 0.14, 0], size: [0.58, 0.26, 0.58], color: "#d49a6a" });
+          push({ shape: "cylinder", off: [0.18, 0.28, -0.1], size: [0.36, 0.12, 0.36], color: "#ece4d4" });
+          break;
+      }
+    }
+
+    // ---- Solar PV Array mounted on south roof slope ----
+    _emitSolarPanels(eng) {
+      const roofStyle = this.bp.getStyleItem(this.styles, "roof");
+      if (!roofStyle.hasSolar || this.viewMode === "foundation" || this.viewMode === "frame" || this.viewMode === "f1" || this.viewMode === "f2" || this.viewMode === "no_roof") return;
+      // Show only once Stage 11 roof finish exists
+      const roofBuilt = this.bp.stages[10].substeps[0].partIds.some((id) => this.built.has(id));
+      if (!roofBuilt) return;
+      const slopeAngle = Math.atan(0.42);
+      const slopeRun = this.bp.HD + 0.62;
+      const baseY = this.bp.RIDGE_Y - (slopeRun * 0.5) * 0.42 + 0.26;
+      const alpha = this.viewMode === "xray" ? 0.28 : 1.0;
+      for (const row of [-0.72, 0.72]) {
+        for (const col of [-2.4, -0.8, 0.8, 2.4]) {
+          eng.pushDraw({
+            pos: [col, baseY - row * 0.42, slopeRun * 0.5 + row],
+            size: [1.44, 0.045, 1.24],
+            rot: [slopeAngle, 0, 0],
+            tex: "solar_panel",
+            uvTile: 1.4,
+            worldUV: false,
+            spec: 0.85,
+            alpha,
+          });
+        }
+      }
+    }
+
+    // ---- Surrounding World, Excavation Pit & Site Props ----
+    _emitEnvironment(eng) {
+      const bp = this.bp;
+      const t = eng.elapsed;
+      const night = eng.getAtmosphere().night;
+      const pitHW = bp.PIT_HW, pitHD = bp.PIT_HD;
+
+      const skirtH = 0.65, apronY = -skirtH * 0.5, ext = 24;
+      for (const a of [
+        { pos: [0, apronY, -(pitHD + ext * 0.5)], size: [ext * 2, skirtH, ext] },
+        { pos: [0, apronY, (pitHD + 6.2) * 0.5], size: [ext * 2, skirtH, 6.2 - pitHD] },
+        { pos: [-(pitHW + ext * 0.5), apronY, 0], size: [ext, skirtH, pitHD * 2] },
+        { pos: [(pitHW + ext * 0.5), apronY, 0], size: [ext, skirtH, pitHD * 2] },
+      ]) {
+        eng.pushDraw({ pos: a.pos, size: a.size, tex: "grass", uvTile: 3.4, colorRgb: [0.95, 0.98, 0.92], spec: 0.02 });
+      }
+      eng.pushDraw({ pos: [0, bp.Y_DIG - 0.08, 0], size: [pitHW * 2 + 0.04, 0.16, pitHD * 2 + 0.04], tex: "soil_sub", uvTile: 1.6, spec: 0.02 });
+      const pwH = -bp.Y_DIG + 0.02, pwY = bp.Y_DIG * 0.5;
+      for (const pw of [
+        { pos: [0, pwY, -pitHD - 0.036], size: [pitHW * 2, pwH, 0.08] },
+        { pos: [0, pwY, pitHD + 0.036], size: [pitHW * 2, pwH, 0.08] },
+        { pos: [-pitHW - 0.036, pwY, 0], size: [0.08, pwH, pitHD * 2] },
+        { pos: [pitHW + 0.036, pwY, 0], size: [0.08, pwH, pitHD * 2] },
+      ]) {
+        eng.pushDraw({ pos: pw.pos, size: pw.size, tex: "soil_sub", uvTile: 1.2, spec: 0.01 });
+      }
+
+      // Parking concrete pad + front road + curb
+      eng.pushDraw({ pos: [4.65, 0.012, 4.95], size: [2.5, 0.024, 2.7], tex: "concrete_dry", uvTile: 1.4, colorRgb: [0.92, 0.91, 0.88] });
+      eng.pushDraw({ pos: [0, -0.04, 8.6], size: [48, 0.12, 4.8], tex: "road", uvTile: 2.2, spec: 0.04 });
+      eng.pushDraw({ pos: [0, 0.04, 6.22], size: [48, 0.12, 0.22], tex: "concrete_dry", uvTile: 1.5 });
+      eng.pushDraw({ pos: [0, 0.025, 6.62], size: [48, 0.02, 0.12], tex: "white", colorRgb: [0.92, 0.92, 0.90] });
+      eng.pushDraw({ pos: [0, -0.35, 22], size: [48, 0.65, 22], tex: "grass", uvTile: 4.5, colorRgb: [0.86, 0.91, 0.82] });
+
+      // Optional Architectural Grid Lines (通り芯 X1-X5 / Y1-Y4)
+      if (this.showGrid) {
+        const yG = 0.03;
+        for (const x of [-4 * bp.M, -2 * bp.M, 0, 2 * bp.M, 4 * bp.M]) {
+          eng.pushDraw({ pos: [x, yG, 0], size: [0.025, 0.015, 10.6], tex: "white", colorRgb: [0.18, 0.36, 0.62], unlit: true, noShadow: true });
+        }
+        for (const z of [-3 * bp.M, -bp.M, bp.M, 3 * bp.M]) {
+          eng.pushDraw({ pos: [0, yG, z], size: [12.6, 0.015, 0.025], tex: "white", colorRgb: [0.18, 0.36, 0.62], unlit: true, noShadow: true });
+        }
+      }
+
+      // Background swaying trees
+      const sway = Math.sin(t * 1.15) * 0.04;
+      for (const [tx, tz, sc, kind] of [
+        [-8.6, -5.8, 1.35, "cedar"], [-6.4, -7.2, 1.15, "round"], [7.2, -6.6, 1.4, "cedar"],
+        [9.4, -3.5, 1.15, "round"], [-9.8, 1.4, 1.05, "round"], [9.8, 3.2, 1.25, "cedar"],
+      ]) {
+        eng.pushDraw({ shape: "cylinder", pos: [tx, 0.95 * sc, tz], size: [0.28 * sc, 1.9 * sc, 0.28 * sc], tex: "wood_dark" });
+        if (kind === "cedar") {
+          eng.pushDraw({ shape: "cone", pos: [tx, 2.35 * sc, tz], rot: [sway, 0, sway * 0.7], size: [1.85 * sc, 2.3 * sc, 1.85 * sc], tex: "grass", colorRgb: [0.46, 0.68, 0.44] });
+          eng.pushDraw({ shape: "cone", pos: [tx, 3.35 * sc, tz], rot: [sway * 1.2, 0, sway], size: [1.35 * sc, 1.8 * sc, 1.35 * sc], tex: "grass", colorRgb: [0.54, 0.76, 0.48] });
+        } else {
+          eng.pushDraw({ shape: "sphere", pos: [tx, 2.35 * sc, tz], rot: [0, 0, sway], size: [2.1 * sc, 1.75 * sc, 2.0 * sc], tex: "grass", colorRgb: [0.62, 0.84, 0.50] });
+        }
+      }
+
+      // Drifting clouds
+      for (let i = 0; i < 4; i++) {
+        const cx = ((t * 0.35 + i * 11.5) % 44) - 22;
+        const cr = night > 0.5 ? [0.28, 0.33, 0.46] : [0.98, 0.98, 0.99];
+        eng.pushDraw({ shape: "sphere", pos: [cx, 12.2 + (i % 2) * 1.4, -14 - i * 2.5], size: [3.6, 1.1, 1.8], tex: "white", colorRgb: cr, unlit: true, noShadow: true });
+        eng.pushDraw({ shape: "sphere", pos: [cx + 1.5, 12.05 + (i % 2) * 1.4, -13.8 - i * 2.5], size: [2.2, 0.9, 1.5], tex: "white", colorRgb: cr, unlit: true, noShadow: true });
+      }
+
+      // Dynamic Construction Props vs Finished Parked Car
+      if (!this.allDone && this.stageIdx <= 12) {
+        eng.pushDraw({ pos: [6.0, 0.02, -0.5], size: [2.3, 0.03, 1.6], tex: "white", colorRgb: [0.22, 0.48, 0.78] });
+        eng.pushDraw({ pos: [6.0, 0.22, -0.5], size: [2.0, 0.36, 0.9], tex: "wood_hinoki" });
+        eng.pushDraw({ pos: [-5.1, 0.65, 5.2], size: [0.08, 1.3, 0.08], tex: "wood_dark" });
+        eng.pushDraw({ pos: [-5.1, 1.15, 5.26], size: [0.95, 0.65, 0.06], tex: "white", colorRgb: [0.96, 0.95, 0.91] });
+        eng.pushDraw({ pos: [-5.1, 1.35, 5.30], size: [0.85, 0.14, 0.02], tex: "white", colorRgb: [0.16, 0.42, 0.68] });
+        for (const [cx, cz] of [[-4.4, 5.5], [4.6, 5.5]]) {
+          eng.pushDraw({ shape: "cone", pos: [cx, 0.28, cz], size: [0.34, 0.56, 0.34], tex: "white", colorRgb: [0.94, 0.40, 0.14] });
+        }
+        if (this.stageIdx <= 5) {
+          const ex = -6.0, ez = 2.6;
+          eng.pushDraw({ pos: [ex, 0.20, ez - 0.35], size: [1.35, 0.36, 0.26], tex: "white", colorRgb: [0.22, 0.23, 0.25] });
+          eng.pushDraw({ pos: [ex, 0.20, ez + 0.35], size: [1.35, 0.36, 0.26], tex: "white", colorRgb: [0.22, 0.23, 0.25] });
+          eng.pushDraw({ pos: [ex, 0.58, ez], size: [1.1, 0.46, 0.95], tex: "white", colorRgb: [0.95, 0.72, 0.12], spec: 0.3 });
+          eng.pushDraw({ pos: [ex - 0.1, 1.08, ez], size: [0.68, 0.68, 0.72], tex: "white", colorRgb: [0.95, 0.72, 0.12], spec: 0.3 });
+          eng.pushDraw({ pos: [ex + 0.9, 1.05, ez], size: [1.35, 0.16, 0.18], rot: [0, 0, 0.55], tex: "white", colorRgb: [0.92, 0.68, 0.10] });
+          eng.pushDraw({ pos: [ex + 1.55, 0.78, ez], size: [0.16, 0.95, 0.16], rot: [0, 0, 0.35], tex: "white", colorRgb: [0.85, 0.62, 0.10] });
+          eng.pushDraw({ pos: [ex + 1.72, 0.25, ez], size: [0.42, 0.30, 0.46], tex: "white", colorRgb: [0.30, 0.32, 0.34] });
+        }
+      } else if (this.viewMode !== "foundation" && this.viewMode !== "xray") {
+        const cx = 4.65, cz = 4.95;
+        eng.pushDraw({ pos: [cx, 0.42, cz], size: [1.55, 0.48, 2.75], tex: "white", colorRgb: [0.86, 0.89, 0.86], spec: 0.55 });
+        eng.pushDraw({ pos: [cx, 0.86, cz - 0.15], size: [1.36, 0.44, 1.55], tex: "white", colorRgb: [0.90, 0.92, 0.90], spec: 0.55 });
+        for (const [wx, wz] of [[cx - 0.72, cz - 0.88], [cx + 0.72, cz - 0.88], [cx - 0.72, cz + 0.88], [cx + 0.72, cz + 0.88]]) {
+          eng.pushDraw({ shape: "cylinder", pos: [wx, 0.26, wz], rot: [0, 0, Math.PI * 0.5], size: [0.52, 0.18, 0.52], tex: "white", colorRgb: [0.18, 0.19, 0.21] });
+        }
+        if (night > 0.3) {
+          eng.pushDraw({ pos: [cx - 0.52, 0.46, cz + 1.38], size: [0.22, 0.10, 0.04], tex: "white", colorRgb: [1, 0.96, 0.8], emissive: [1, 0.9, 0.6], unlit: true });
+          eng.pushDraw({ pos: [cx + 0.52, 0.46, cz + 1.38], size: [0.22, 0.10, 0.04], tex: "white", colorRgb: [1, 0.96, 0.8], emissive: [1, 0.9, 0.6], unlit: true });
+        }
+      }
+
+      // Scaffolding clearing balcony cleanly
+      if (this.showScaffolding && !this.allDone && this.stageIdx >= 7 && this.stageIdx <= 12 && (this.viewMode === "full" || this.viewMode === "no_roof")) {
+        const sx = bp.HW + 1.32, sz = bp.HD + 1.34;
+        for (const [px, pz] of [[-sx,-sz],[0,-sz],[sx,-sz],[-sx,sz],[0,sz],[sx,sz],[-sx,0],[sx,0]]) {
+          eng.pushDraw({ shape: "cylinder", pos: [px, 3.7, pz], size: [0.06, 7.4, 0.06], tex: "white", colorRgb: [0.72, 0.76, 0.80], spec: 0.4 });
+        }
+        for (const hy of [2.1, 4.1, 6.0]) {
+          eng.pushDraw({ pos: [0, hy, -sz], size: [sx * 2, 0.055, 0.34], tex: "white", colorRgb: [0.58, 0.63, 0.68], spec: 0.3 });
+          eng.pushDraw({ pos: [0, hy, sz], size: [sx * 2, 0.055, 0.34], tex: "white", colorRgb: [0.58, 0.63, 0.68], spec: 0.3 });
+          eng.pushDraw({ pos: [-sx, hy, 0], size: [0.34, 0.055, sz * 2], tex: "white", colorRgb: [0.58, 0.63, 0.68], spec: 0.3 });
+          eng.pushDraw({ pos: [sx, hy, 0], size: [0.34, 0.055, sz * 2], tex: "white", colorRgb: [0.58, 0.63, 0.68], spec: 0.3 });
+        }
+      }
+    }
+
+    // ---- Main Loop ----
+    loop(now) {
+      const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+      this.lastTime = now;
+      const eng = this.engine;
+
+      if (this.inTitle || this.autoOrbit) eng.cam.tYaw += dt * (this.inTitle ? 0.14 : 0.24);
+      if (this.keys.has("q") || this.keys.has("arrowleft")) eng.cam.tYaw -= dt * 1.4;
+      if (this.keys.has("e") || this.keys.has("arrowright")) eng.cam.tYaw += dt * 1.4;
+      if (this.keys.has("arrowup")) eng.cam.tPitch = M3.clamp(eng.cam.tPitch + dt * 0.9, 0.14, 1.38);
+      if (this.keys.has("arrowdown")) eng.cam.tPitch = M3.clamp(eng.cam.tPitch - dt * 0.9, 0.14, 1.38);
+
+      eng.beginFrame();
+      this._emitEnvironment(eng);
+
+      const atmo = eng.getAtmosphere();
+      const nightGlow = M3.smoothstep(0.15, 0.85, atmo.night);
+      const activeSub = this.inTitle ? null : this.getActiveSub();
+      const activeSet = new Set(activeSub ? activeSub.partIds : []);
+      const pulse = 0.5 + 0.5 * Math.sin(eng.elapsed * 4.2);
+
+      for (const part of this.bp.parts) {
+        const isBuilt = this.built.has(part.id);
+        if (part.digCell !== null) {
+          if (!isBuilt) {
+            const isActive = activeSet.has(part.id);
+            const isHover = this.hoveredPart && this.hoveredPart.id === part.id;
+            eng.pushDraw({
+              shape: "box", pos: part.pos, size: part.size, tex: "soil_top",
+              colorRgb: isHover ? [1.2, 1.0, 0.65] : (isActive ? [0.95 + pulse * 0.12, 0.86, 0.72] : [0.82, 0.72, 0.58]),
+              uvTile: 1.1, spec: 0.02,
+            });
+          }
+          continue;
+        }
+
+        if (isBuilt) {
+          const vis = this._layerVis(part);
+          if (!vis.visible) continue;
+
+          let tex = part.tex, colorHex = part.color, spec = part.spec;
+          if (part.replaceBy && this.isSubCompleted(part.replaceBy.stageIndex, part.replaceBy.subIdx)) {
+            if (part.replaceBy.tex) tex = part.replaceBy.tex;
+            if (part.replaceBy.spec !== undefined) spec = part.replaceBy.spec;
+          }
+          if (part.styleKey) {
+            const si = this.bp.getStyleItem(this.styles, part.styleKey);
+            if (part.styleKey === "roof") {
+              if (part.stylePart === "cap") colorHex = si.color;
+              else { tex = si.tex; colorHex = si.tint || "#ffffff"; spec = si.spec; }
+            } else if (part.styleKey === "siding") {
+              tex = si.tex; colorHex = si.tint || "#ffffff"; spec = si.spec;
+            } else if (part.styleKey === "sash") {
+              colorHex = si.color;
+            } else if (part.styleKey === "floor" || part.styleKey === "wall" || part.styleKey === "insul") {
+              tex = si.tex; colorHex = "#ffffff";
+            } else if (part.styleKey === "decor") {
+              colorHex = si[part.stylePart] || si.color;
+            } else if (part.styleKey === "tree") {
+              colorHex = part.stylePart === "alt" ? si.alt : si.color;
+            }
+          }
+
+          let pos = part.pos, size = part.size;
+          const st = this.animStart.get(part.id);
+          if (st !== undefined) {
+            const dtAnim = eng.elapsed - st;
+            if (dtAnim < 0.34) {
+              const p = dtAnim / 0.34;
+              pos = [part.pos[0], part.pos[1] + (1 - M3.easeOutBack(p)) * part.dropFrom, part.pos[2]];
+              const sc = 0.85 + 0.15 * M3.easeOutCubic(p);
+              size = [part.size[0] * sc, part.size[1] * sc, part.size[2] * sc];
+            } else this.animStart.delete(part.id);
+          }
+
+          let colorRgb = M3.hexToRgb(colorHex);
+          let emissive = null;
+
+          // Thermal heatmap diagnostic overlay!
+          if (this.thermalMode) {
+            const insulGrade = this.computeDiagnostics().insulGrade;
+            if (part.layer === "roof") colorRgb = insulGrade === 7 ? [0.18, 0.42, 0.86] : [0.22, 0.72, 0.65];
+            else if (part.layer === "f1_wall" || part.layer === "f2_wall") {
+              colorRgb = part.alpha < 0.9 ? [0.95, 0.48, 0.22] : (insulGrade >= 6 ? [0.22, 0.62, 0.82] : [0.46, 0.78, 0.42]);
+            }
+            emissive = M3.scale(colorRgb, 0.18);
+          } else if (part.emissiveDay || part.emissiveNight) {
+            emissive = M3.lerpRgb(part.emissiveDay || [0, 0, 0], part.emissiveNight || [0, 0, 0], nightGlow);
+            if (part.isLight && nightGlow > 0.15) {
+              eng.pushLight(part.pos, M3.scale([1.0, 0.76, 0.42], nightGlow * 0.72));
+            }
+          } else if (this.viewMode === "foundation" && part.layer === "rebar") {
+            emissive = [0.22, 0.08, 0.04];
+          }
+
+          // Highlight hovered / inspected part when using inspect or paint tools!
+          if ((this.activeTool === "inspect" || this.activeTool === "paint") &&
+              ((this.hoveredPart && this.hoveredPart.id === part.id) || (this.inspectedPart && this.inspectedPart.id === part.id))) {
+            emissive = [0.35, 0.28, 0.06];
+          }
+
+          eng.pushDraw({
+            shape: part.shape, pos, size, rot: part.rot, tex, colorRgb,
+            uvTile: part.uvTile, worldUV: part.worldUV, alpha: part.alpha * vis.alphaMul,
+            spec, emissive, noShadow: part.noShadow || vis.alphaMul < 0.7, unlit: part.unlit,
+          });
+        } else if (this.activeTool === "build" && activeSet.has(part.id) && this.guidesOn) {
+          const isHover = this.hoveredPart && (this.hoveredPart.id === part.id || (part.groupId && this.hoveredPart.groupId === part.groupId));
+          eng.pushDraw({
+            shape: part.shape, pos: part.pos,
+            size: [part.size[0] * 1.02, part.size[1] * 1.02, part.size[2] * 1.02],
+            rot: part.rot, tex: "white",
+            colorRgb: isHover ? [1.0, 0.85, 0.25] : [0.28, 0.72, 1.0],
+            emissive: isHover ? [0.65, 0.48, 0.08] : [0.10 + pulse * 0.12, 0.34 + pulse * 0.18, 0.56 + pulse * 0.18],
+            alpha: isHover ? 0.78 : (0.34 + pulse * 0.16),
+            unlit: true, isGhost: true, noShadow: true,
+          });
+        }
+      }
+
+      this._emitSolarPanels(eng);
+
+      // Extra placed decor items + live placement ghost
+      if (this.viewMode !== "foundation" && this.viewMode !== "xray") {
+        for (const d of this.placedDecor) {
+          if (this.viewMode === "f1" && d.pos[1] > 2.5) continue;
+          this._emitDecorItem(eng, d, false, nightGlow);
+        }
+        if (this.activeTool === "decor" && this.decorHoverPos) {
+          this._emitDecorItem(eng, { kind: this.selectedDecor, pos: this.decorHoverPos, rot: this.decorRot }, true, 0);
+        }
+      }
+
+      if (!this.built.size && this.inTitle) {
+        eng.pushDraw({
+          pos: [0, 0.015, 0], size: [this.bp.HW * 2, 0.02, this.bp.HD * 2],
+          tex: "blueprint", uvTile: 1.8, alpha: 0.75, noShadow: true,
+        });
+      }
+
+      eng.render(dt);
+      this.ui.updateCompass(eng.cam.yaw);
+
+      // Project laser dimensions + axis bubbles onto 2D overlay
+      const dimLines = this.measures.map((m) => ({
+        a: eng.worldToScreen(m.a), b: eng.worldToScreen(m.b), label: m.label,
+      }));
+      if (this.measurePending) {
+        const ptA = eng.worldToScreen(this.measurePending);
+        if (ptA) dimLines.push({ a: ptA, b: { x: this.ptr.x, y: this.ptr.y }, label: "計測中…" });
+      }
+      const axisLabels = [];
+      if (this.showGrid) {
+        const M = this.bp.M;
+        [["X1",-4*M],["X2",-2*M],["X3",0],["X4",2*M],["X5",4*M]].forEach(([lbl, x]) => {
+          axisLabels.push({ label: lbl, pt: eng.worldToScreen([x, 0.08, 5.45]) });
+        });
+        [["Y1",-3*M],["Y2",-M],["Y3",M],["Y4",3*M]].forEach(([lbl, z]) => {
+          axisLabels.push({ label: lbl, pt: eng.worldToScreen([-6.45, 0.08, z]) });
+        });
+      }
+      this.ui.renderOverlays(dimLines, axisLabels);
+
+      if (this.beaconTimer > 0) this.beaconTimer -= dt;
+      const rem = this.inTitle || this.allDone || this.activeTool !== "build" ? [] : this.getRemainingParts();
+      if (this.guidesOn && (this.beaconTimer > 0 || (rem.length > 0 && rem.length <= 3))) {
+        this.ui.updateBeacons(rem.slice(0, 6).map((p) => eng.worldToScreen(p.pos)).filter(Boolean));
+      } else {
+        this.ui.updateBeacons([]);
+      }
+
+      requestAnimationFrame((next) => this.loop(next));
+    }
+  }
+
+  window.addEventListener("DOMContentLoaded", () => {
+    try {
+      window.houseGame = new HouseGame();
+    } catch (err) {
+      console.error("Failed to start game:", err);
+      const b = document.createElement("div");
+      b.style.cssText = "position:fixed;inset:20px;background:#fff;padding:24px;border-radius:14px;font-family:sans-serif;z-index:999;";
+      b.textContent = "WebGLの初期化に失敗しました: " + err.message;
+      document.body.appendChild(b);
+    }
+  });
+})();

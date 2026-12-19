@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="theme-color" content="#f8f5ef" />
+  <meta name="apple-mobile-web-app-title" content="匠の家づくり" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+  <title>匠の家づくり — 土台から建てる木造注文住宅</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="gl-canvas"></canvas>
+
+  <!-- 2D overlay for floating tooltips, +score pops, and remaining beacon markers -->
+  <div id="overlay-layer">
+    <div id="hover-tooltip" class="hover-tooltip hidden">
+      <div class="ht-phase" id="ht-phase">基礎工事</div>
+      <div class="ht-name" id="ht-name">主筋</div>
+      <div class="ht-hint" id="ht-hint">クリック / ドラッグで施工</div>
+    </div>
+    <div id="floating-fx"></div>
+    <div id="beacon-layer"></div>
+    <svg id="dim-svg" class="dim-svg" width="100%" height="100%"></svg>
+    <div id="dim-labels"></div>
+  </div>
+
+  <!-- Title / Start Overlay over live 3D sunlit lot -->
+  <div id="title-screen" class="title-screen">
+    <div class="title-card">
+      <div class="title-badge">木造軸組工法・ベタ基礎シミュレーター</div>
+      <h1 class="title-logo">匠の家づくり</h1>
+      <p class="title-sub">
+        遣り方・掘削・配筋・配管・生コン打設から、<br />
+        上棟・断熱・内装・外構・完成検査まで。<br />
+        一軒の注文住宅を、土台から自分の手で組み上げよう。
+      </p>
+      <div class="title-actions">
+        <button id="btn-start-new" class="btn-primary btn-lg">建築をはじめる</button>
+        <button id="btn-start-continue" class="btn-secondary btn-lg hidden">つづきから建てる</button>
+      </div>
+      <div class="title-controls-note">
+        <span>1本指タップ/なぞり：施工</span>
+        <span>背景ドラッグ：回転</span>
+        <span>2本指ピンチ：拡大縮小</span>
+        <span>2本指移動：平行移動</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main In-Game HUD -->
+  <div id="hud" class="hud hidden">
+    <!-- Top Left: Active Stage & Progress Card -->
+    <div class="hud-panel hud-stage">
+      <div class="stage-top-row">
+        <span id="stage-phase-badge" class="phase-badge">PHASE 1・基礎工事</span>
+        <span id="stage-day" class="stage-day">Day 1</span>
+      </div>
+      <div class="stage-title-row">
+        <h2 id="stage-title" class="stage-title">遣り方・縄張り</h2>
+        <span id="stage-fraction" class="stage-fraction">0 / 12</span>
+      </div>
+      <div class="progress-track">
+        <div id="stage-progress-bar" class="progress-fill"></div>
+      </div>
+      <p id="stage-desc" class="stage-desc">建築予定地に杭を打ち、建物の基準線（水糸）を張ります。</p>
+
+      <!-- Substep pills for multi-part stages -->
+      <div id="substep-strip" class="substep-strip"></div>
+
+      <!-- Stage action buttons -->
+      <div class="stage-actions">
+        <button id="btn-focus-next" class="btn-chip" title="残りの箇所に注目">
+          <span class="chip-icon">◎</span> 残り箇所
+        </button>
+        <button id="btn-auto-step" class="btn-chip btn-chip-warm" title="この工程の残りを自動で施工（品質ボーナスは減少）">
+          <span class="chip-icon">⚡</span> まとめて施工
+        </button>
+        <button id="btn-blueprint-drawer" class="btn-chip" title="全14工程の工程表を表示">
+          <span class="chip-icon">☰</span> 工程表
+        </button>
+      </div>
+    </div>
+
+    <!-- Top Right: Structural Metrics & Utility Buttons -->
+    <div class="hud-top-right">
+      <div class="hud-panel hud-stats">
+        <div class="stat-item">
+          <span class="stat-label">全体進捗</span>
+          <span id="stat-overall" class="stat-val">0%</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span class="stat-label">施工丁寧さ</span>
+          <span id="stat-quality" class="stat-val accent-gold">100</span>
+        </div>
+        <div class="stat-divider"></div>
+        <div class="stat-item">
+          <span class="stat-label">概算費用</span>
+          <span id="stat-cost" class="stat-val">¥0</span>
+        </div>
+      </div>
+
+      <div class="hud-icon-bar">
+        <button id="btn-audio" class="icon-btn" title="効果音 ON/OFF">🔊</button>
+        <button id="btn-camera-reset" class="icon-btn" title="視点をリセット">🎥</button>
+        <button id="btn-screenshot" class="icon-btn" title="スクリーンショット保存">📷</button>
+        <button id="btn-settings" class="icon-btn" title="保存・リセット">⚙️</button>
+      </div>
+    </div>
+
+    <!-- Right Dock: Material Customizer (contextual per stage or always accessible) -->
+    <div id="style-dock" class="hud-panel style-dock hidden">
+      <div class="dock-header">
+        <span>仕上げ・カスタマイズ</span>
+        <button id="btn-style-toggle" class="dock-collapse">−</button>
+      </div>
+      <div id="style-body" class="style-body"></div>
+    </div>
+
+    <!-- Contextual Tool Info Panel (Inspector Spec / Measure / Decor Picker) -->
+    <div id="inspector-card" class="hud-panel inspector-card hidden">
+      <div class="insp-head">
+        <span id="insp-cat" class="phase-badge">基礎コンクリート</span>
+        <button id="btn-insp-close" class="dock-collapse">✕</button>
+      </div>
+      <div id="insp-title" class="insp-title">外周 基礎立ち上がり</div>
+      <dl class="insp-dl">
+        <dt>実寸</dt><dd id="insp-dim">7280 × 570 × 160 mm</dd>
+        <dt>材料</dt><dd id="insp-mat">普通コンクリート 24N/mm²</dd>
+        <dt>性能</dt><dd id="insp-perf">設計基準強度 Fc24</dd>
+      </dl>
+      <div class="insp-ok">✓ 設計仕様・検査合格</div>
+    </div>
+
+    <!-- Bottom Center: Integrated Tool Strip + Contextual Subbar + View / Time Dock -->
+    <div class="hud-bottom">
+      <!-- Contextual Decor / Measure / Brush subbar -->
+      <div id="decor-bar" class="hud-panel ctx-bar hidden">
+        <span class="bar-label">配置家具</span>
+        <div id="decor-items" class="ctx-items"></div>
+        <button id="btn-decor-rot" class="btn-chip" title="Rキーで回転">↻ 回転</button>
+        <button id="btn-decor-clear" class="btn-chip">撤去</button>
+      </div>
+      <div id="measure-bar" class="hud-panel ctx-bar hidden">
+        <span class="bar-label">レーザー計測</span>
+        <span id="measure-hint" class="ctx-hint">3Dの2点をクリックして距離を計測（単位 mm）</span>
+        <button id="btn-measure-clear" class="btn-chip">計測クリア</button>
+      </div>
+
+      <!-- Tool Palette Strip -->
+      <div class="hud-panel tool-bar">
+        <span class="bar-label">ツール</span>
+        <button class="tool-btn active" data-tool="build" title="施工ツール（クリック・ドラッグ）">🔨 施工</button>
+        <button class="tool-btn" data-tool="measure" title="レーザー距離計（2点間をmm計測）">📏 計測</button>
+        <button class="tool-btn" data-tool="inspect" title="設計検査・仕様ルーペ">🔍 検査</button>
+        <button class="tool-btn" data-tool="paint" title="仕上げ変更ブラシ">🎨 塗装</button>
+        <button class="tool-btn" data-tool="decor" title="家具・外構アイテム自由配置">🛋 配置</button>
+        <div class="bar-sep"></div>
+        <button id="btn-brush-size" class="tool-btn" title="広範囲ブラシ切替">単体</button>
+        <button id="btn-grid-toggle" class="tool-btn" title="通り芯（X1-X5 / Y1-Y4）表示">通り芯</button>
+        <button id="btn-diag-open" class="tool-btn tool-btn-accent" title="断熱UA値・耐震・太陽光発電・見積書">📊 診断・見積</button>
+        <div class="compass-chip" id="compass-chip" title="方位（北矢印）">
+          <span id="compass-arrow" class="compass-arrow">▲</span>
+          <span class="compass-n">N</span>
+        </div>
+      </div>
+
+      <div class="hud-panel view-bar">
+        <div class="bar-group">
+          <span class="bar-label">表示</span>
+          <button class="view-btn active" data-view="full">全体</button>
+          <button class="view-btn" data-view="no_roof">屋根外し</button>
+          <button class="view-btn" data-view="f2">2F内装</button>
+          <button class="view-btn" data-view="f1">1F内装</button>
+          <button class="view-btn" data-view="frame">構造・配管</button>
+          <button class="view-btn" data-view="foundation">基礎・配筋</button>
+          <button class="view-btn" data-view="xray">透視</button>
+        </div>
+        <div class="bar-sep"></div>
+        <div class="bar-group time-group">
+          <span class="bar-label">時間</span>
+          <span id="time-icon" class="time-icon">☀</span>
+          <input id="time-slider" type="range" min="0" max="100" value="38" step="1" aria-label="時間帯" />
+          <span id="time-label" class="time-label">昼</span>
+        </div>
+        <div class="bar-sep"></div>
+        <div class="bar-group">
+          <button id="btn-scaffolding" class="view-btn active" title="外部足場の表示切替">足場</button>
+          <button id="btn-auto-orbit" class="view-btn" title="カメラ自動回転">回転</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Subtle active-tool status pill bottom-left -->
+    <div id="tool-pill" class="hud-panel tool-pill">
+      <div id="tool-dot" class="tool-dot"></div>
+      <div class="tool-info">
+        <div id="tool-name" class="tool-name">木杭・水糸</div>
+        <div id="tool-spec" class="tool-spec">基準高 GL+0.00m</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stage Completion Toast / Celebration Banner -->
+  <div id="stage-banner" class="stage-banner hidden">
+    <div class="banner-kicker" id="banner-kicker">工程完了</div>
+    <div class="banner-title" id="banner-title">基礎配筋 完了！</div>
+    <div class="banner-note" id="banner-note">配筋検査合格・かぶり厚さ確保</div>
+  </div>
+
+  <!-- Stage Roadmap / Blueprint Drawer Modal -->
+  <div id="drawer-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <div class="modal-kicker">ARCHITECTURAL SCHEDULE</div>
+          <h3 class="modal-title">工程表（土台から完成まで全14工程）</h3>
+        </div>
+        <button id="btn-drawer-close" class="modal-close">✕</button>
+      </div>
+      <div id="schedule-list" class="schedule-list"></div>
+    </div>
+  </div>
+
+  <!-- Settings / Reset Confirmation Modal -->
+  <div id="settings-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 class="modal-title">設定・セーブデータ</h3>
+        <button id="btn-settings-close" class="modal-close">✕</button>
+      </div>
+      <div class="settings-body">
+        <p class="settings-note">進行状況は自動的にブラウザに保存されています。</p>
+        <div class="settings-row">
+          <span>効果音</span>
+          <button id="btn-modal-audio" class="btn-chip">ON</button>
+        </div>
+        <div class="settings-row">
+          <span>ガイド光・残り点滅</span>
+          <button id="btn-modal-guides" class="btn-chip">ON</button>
+        </div>
+        <div class="settings-row" id="pwa-install-row">
+          <span>アプリ化（ホーム画面）</span>
+          <button id="btn-pwa-install" class="btn-chip btn-chip-warm">📲 ホーム画面に追加</button>
+        </div>
+        <div class="settings-row">
+          <span>操作方法</span>
+          <span class="settings-hint">PC：左で施工・背景or右で回転・Shift+ドラッグで移動／スマホ：1本指で施工or回転・2本指ピンチで拡大縮小・2本指ドラッグで移動</span>
+        </div>
+        <hr class="modal-hr" />
+        <div class="settings-danger-box">
+          <div class="danger-title">最初からやり直す</div>
+          <p class="danger-desc">現在の建築データと仕上げ設定を消去し、更地の状態から新しく建て始めます。</p>
+          <div id="reset-confirm-row" class="reset-confirm-row">
+            <button id="btn-reset-ask" class="btn-danger">更地からやり直す</button>
+            <div id="reset-confirm-group" class="hidden">
+              <button id="btn-reset-confirm" class="btn-danger">本当に消去する</button>
+              <button id="btn-reset-cancel" class="btn-secondary">キャンセル</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Architectural Diagnostics & Itemized Cost Estimate Modal -->
+  <div id="diag-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-wide">
+      <div class="modal-header">
+        <div>
+          <div class="modal-kicker">ENGINEERING DIAGNOSTICS &amp; ESTIMATE</div>
+          <h3 class="modal-title">性能診断・太陽光シミュレーション・概算見積書</h3>
+        </div>
+        <button id="btn-diag-close" class="modal-close">✕</button>
+      </div>
+      <div class="diag-grid" id="diag-cards"></div>
+      <div class="diag-actions">
+        <button id="btn-thermal-toggle" class="btn-chip btn-chip-warm">🌡 断熱ヒートマップ表示：OFF</button>
+        <button id="btn-diag-grid-toggle" class="btn-chip">📐 通り芯（X1–X5 / Y1–Y4）表示</button>
+      </div>
+      <h4 class="diag-subhead">工事別 概算見積内訳（現在施工済 / 全体計画）</h4>
+      <div id="diag-estimate" class="diag-estimate"></div>
+    </div>
+  </div>
+
+  <!-- Final Inspection & Handover Certificate Modal -->
+  <div id="complete-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card modal-cert">
+      <div class="cert-ribbon">竣工・お引き渡し</div>
+      <h2 class="cert-title">完成検査 合格証</h2>
+      <p class="cert-sub">木造軸組2階建・ベタ基礎住宅が細部まで組み上がりました。</p>
+      <div id="cert-grades" class="cert-grades"></div>
+      <div id="cert-metrics" class="cert-metrics"></div>
+      <div class="cert-actions">
+        <button id="btn-cert-night" class="btn-primary">夕暮れ・夜景で眺める</button>
+        <button id="btn-cert-xray" class="btn-secondary">基礎・配筋を透視する</button>
+        <button id="btn-cert-photo" class="btn-secondary">写真を保存 (PNG)</button>
+        <button id="btn-cert-close" class="btn-chip">自由に鑑賞する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scripts loaded sequentially for full file:// compatibility -->
+  <script src="js/math.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/blueprints.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/game.js"></script>
+  <script>
+    if ("serviceWorker" in navigator && (location.protocol === "https:" || location.protocol === "http:")) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js").catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>

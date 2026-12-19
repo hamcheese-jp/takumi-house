@@ -1,0 +1,28 @@
+{
+  "name": "匠の家づくり — 土台から建てる木造注文住宅",
+  "short_name": "匠の家づくり",
+  "description": "遣り方・掘削・配筋・配管・生コン打設から上棟・断熱・内装・外構・完成検査まで、全14工程を細部まで作り上げる3D木造住宅建築シミュレーター。",
+  "lang": "ja",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#f8f5ef",
+  "background_color": "#c7dff0",
+  "categories": ["games", "simulation", "education"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
