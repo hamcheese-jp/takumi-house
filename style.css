@@ -706,6 +706,91 @@ button:active {
   background: rgba(255,255,255,0.92); border: 1px solid var(--border);
   border-radius: 10px; padding: 9px 11px; font-size: 12px; line-height: 1.65; color: var(--ink);
 }
+.plan-head-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.plan-land-chip { font-size: 10.5px; padding: 3px 8px; background: rgba(47,125,87,0.12); color: var(--jade); border-color: rgba(47,125,87,0.3); }
+.plan-owner-inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.plan-owner-inputs input {
+  width: 100%; padding: 7px 9px; border-radius: 8px; border: 1.5px solid var(--border);
+  font-size: 11.5px; background: #fff; color: var(--ink); font-family: inherit;
+}
+
+/* ========== Open-World Town Map Modal ========== */
+.town-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 52;
+  background: radial-gradient(circle at 20% 10%, #eaf3e4 0%, #d2e4cb 100%);
+  padding: calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom));
+  display: flex;
+}
+.town-shell {
+  width: 100%; max-width: 1040px; height: 100%; margin: 0 auto;
+  display: flex; flex-direction: column; gap: 8px; min-height: 0;
+}
+.town-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: rgba(255,253,248,0.95); border: 1.5px solid rgba(45,78,50,0.22);
+  border-radius: 13px; padding: 8px 12px; flex-shrink: 0; flex-wrap: wrap;
+}
+.town-title { font-size: 16px; font-weight: 900; color: var(--ink); }
+.town-head-actions { display: flex; align-items: center; gap: 5px; }
+.town-badge {
+  font-size: 10px; font-weight: 900; padding: 3px 8px; border-radius: 999px;
+  background: rgba(100,116,139,0.16); color: #334155;
+}
+.town-badge.online { background: rgba(22,163,74,0.18); color: #15803d; }
+.town-config-box {
+  background: #fffdf7; border: 1.5px solid var(--border); border-radius: 12px;
+  padding: 10px 12px; display: grid; gap: 6px; flex-shrink: 0;
+}
+.town-cfg-title { font-size: 12px; font-weight: 900; color: var(--ink); }
+.town-cfg-hint { font-size: 10.5px; color: var(--ink-muted); line-height: 1.45; }
+.town-config-box input {
+  width: 100%; padding: 7px 9px; border-radius: 8px; border: 1.5px solid var(--border);
+  font-size: 11.5px; font-family: inherit; background: #fff; color: var(--ink);
+}
+.town-cfg-btns { display: flex; gap: 6px; }
+.town-map-wrap {
+  position: relative; flex: 1; min-height: 240px; border-radius: 14px; overflow: hidden;
+  border: 2px solid rgba(45,78,50,0.3); background: #b8d4a3;
+  box-shadow: 0 10px 26px rgba(32,54,36,0.16);
+}
+.town-canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.town-canvas:active { cursor: grabbing; }
+.town-zoom-btns {
+  position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 5px;
+}
+.town-zoom-btns button {
+  width: 34px; height: 34px; border-radius: 9px; font-size: 15px; font-weight: 900;
+  background: rgba(255,255,255,0.92); color: #1e3a2c; border: 1px solid rgba(30,58,44,0.25);
+  box-shadow: 0 3px 10px rgba(0,0,0,0.14);
+}
+.town-legend {
+  position: absolute; left: 8px; bottom: 8px; display: flex; gap: 8px; align-items: center;
+  background: rgba(255,255,255,0.88); border-radius: 999px; padding: 3px 9px;
+  font-size: 9.5px; font-weight: 800; color: #24382c;
+}
+.town-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 2px; vertical-align: -1px; }
+.lg-empty { background: #d9efc8; border: 1px solid #6b9a62; }
+.lg-build { background: #fde68a; border: 1px solid #b45309; }
+.lg-done { background: #475569; border: 1px solid #1e293b; }
+.town-lot-card {
+  background: rgba(255,253,248,0.97); border: 1.5px solid rgba(182,114,56,0.32);
+  border-radius: 14px; padding: 10px 13px; flex-shrink: 0;
+  display: flex; flex-direction: column; gap: 7px;
+  box-shadow: 0 8px 22px rgba(45,36,26,0.12);
+}
+.tlot-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tlot-id { font-size: 15px; font-weight: 900; color: var(--ink); }
+.tlot-zone { font-size: 10.5px; font-weight: 800; padding: 2px 8px; border-radius: 999px; background: var(--indigo-soft); color: var(--indigo); }
+.tlot-info { font-size: 11.5px; color: var(--ink-soft); line-height: 1.45; }
+.tlot-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.tlot-actions .btn-primary { flex: 1; padding: 9px 12px; font-size: 12.5px; }
+@media (max-width: 760px) {
+  .plan-owner-inputs { grid-template-columns: 1fr; }
+  .town-title { font-size: 14px; }
+}
+
 .plan-approve-btn { flex: 1; background: linear-gradient(135deg, #c64b33, #a03824); padding: 9px 12px; font-size: 13px; }
 .plan-nav { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-top: 1px solid var(--border); padding-top: 8px; flex-shrink: 0; }
 

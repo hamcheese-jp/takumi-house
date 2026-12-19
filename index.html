@@ -49,7 +49,8 @@
         一軒の注文住宅を、土台から自分の手で組み上げよう。
       </p>
       <div class="title-actions">
-        <button id="btn-start-new" class="btn-primary btn-lg">建築をはじめる</button>
+        <button id="btn-start-new" class="btn-primary btn-lg">土地を選んで建てる</button>
+        <button id="btn-open-town" class="btn-secondary btn-lg">🏘 みんなの街</button>
         <button id="btn-start-continue" class="btn-secondary btn-lg hidden">つづきから建てる</button>
       </div>
       <div class="title-controls-note">
@@ -274,10 +275,13 @@
             <div class="modal-kicker">建築家との打ち合わせ・基本設計</div>
             <h3 id="plan-step-title" class="plan-title">1. 暮らし方のイメージ</h3>
           </div>
-          <div class="plan-step-dots">
-            <span class="pdot active" data-ps="0">1</span>
-            <span class="pdot" data-ps="1">2</span>
-            <span class="pdot" data-ps="2">3</span>
+          <div class="plan-head-right">
+            <button id="btn-plan-land" class="btn-chip plan-land-chip" type="button">📍 C3</button>
+            <div class="plan-step-dots">
+              <span class="pdot active" data-ps="0">1</span>
+              <span class="pdot" data-ps="1">2</span>
+              <span class="pdot" data-ps="2">3</span>
+            </div>
           </div>
         </div>
 
@@ -384,7 +388,11 @@
 
           <!-- Step 3: Confirmation, SNS Code Share & 建築確認済 Stamp -->
           <div id="plan-step-2" class="plan-body hidden">
-            <p class="plan-note">葵『世界に一つの設計コードが発行されました！SNSに共有したり、下のボタンでいよいよ着工です！』</p>
+            <p class="plan-note">葵『世界に一つの設計コードが発行されました！施主名を入れて着工すると、みんなの街の地図に建ちます！』</p>
+            <div class="plan-owner-inputs">
+              <input id="plan-owner-input" type="text" maxlength="16" placeholder="施主ニックネーム（例：たろう）" aria-label="施主ニックネーム" />
+              <input id="plan-title-input" type="text" maxlength="24" placeholder="家の名前（例：ひだまりの家）" aria-label="家の名前" />
+            </div>
             <div id="plan-summary" class="plan-summary"></div>
             <div class="plan-share-row">
               <button id="btn-plan-copy" class="btn-chip btn-chip-warm plan-copy-btn" type="button">📋 設計メモ・SNS用リンクをコピー</button>
@@ -398,6 +406,52 @@
           <button id="btn-plan-approve" class="btn-primary plan-approve-btn hidden" type="button">💮 確認済で着工！</button>
         </div>
       </section>
+    </div>
+  </div>
+
+  <!-- Open-World "みんなの街（匠のまち）" Land Selector & Google Sheets Shared Map -->
+  <div id="town-modal" class="town-modal hidden">
+    <div class="town-shell">
+      <div class="town-head">
+        <div>
+          <div class="modal-kicker">TAKUMI OPEN TOWN · 43区画</div>
+          <h3 class="town-title">🏘 みんなの街（土地選び）</h3>
+        </div>
+        <div class="town-head-actions">
+          <span id="town-mode-badge" class="town-badge">ローカル</span>
+          <button id="btn-town-refresh" class="btn-chip" type="button" title="スプレッドシートを再読込">↻</button>
+          <button id="btn-town-config" class="btn-chip" type="button" title="共有シートURL設定">⚙ 共有</button>
+          <button id="btn-town-close" class="modal-close" type="button">✕</button>
+        </div>
+      </div>
+
+      <div id="town-config-box" class="town-config-box hidden">
+        <div class="town-cfg-title">Googleスプレッドシート共有設定（任意）</div>
+        <p class="town-cfg-hint">未設定でもサンプル住人入りの街で遊べます。全員でリアルタイム共有するには <code>docs/gas_town_backend.gs</code> をデプロイした URL を貼ってください。</p>
+        <input id="town-nick-input" type="text" maxlength="16" placeholder="自分のニックネーム" />
+        <input id="town-api-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+        <div class="town-cfg-btns">
+          <button id="btn-town-cfg-save" class="btn-primary" type="button">保存して同期</button>
+          <button id="btn-town-cfg-clear" class="btn-chip" type="button">ローカルに戻す</button>
+        </div>
+      </div>
+
+      <div class="town-map-wrap">
+        <canvas id="town-canvas" class="town-canvas"></canvas>
+        <div class="town-zoom-btns">
+          <button id="btn-town-zin" type="button" aria-label="拡大">＋</button>
+          <button id="btn-town-zout" type="button" aria-label="縮小">－</button>
+          <button id="btn-town-zrst" type="button" aria-label="中央リセット">⌂</button>
+        </div>
+        <div class="town-legend">
+          <span><i class="lg-empty"></i>空地</span>
+          <span><i class="lg-build"></i>建築中</span>
+          <span><i class="lg-done"></i>完成済</span>
+          <span>ドラッグで移動</span>
+        </div>
+      </div>
+
+      <div id="town-lot-card" class="town-lot-card"></div>
     </div>
   </div>
 
@@ -425,6 +479,10 @@
         <div class="settings-row">
           <span>操作方法</span>
           <span class="settings-hint">PC：左で施工・背景or右で回転・Shift+ドラッグで移動／スマホ：1本指で施工or回転・2本指ピンチで拡大縮小・2本指ドラッグで移動</span>
+        </div>
+        <div class="settings-row">
+          <span>みんなの街・土地変更</span>
+          <button id="btn-open-town-settings" class="btn-chip btn-chip-warm">🏘 街マップ</button>
         </div>
         <div class="settings-row">
           <span>別の家・プラン変更</span>
@@ -561,6 +619,7 @@
   <script src="js/blueprints.js"></script>
   <script src="js/plan_extras.js"></script>
   <script src="js/blueprint_draw.js"></script>
+  <script src="js/town.js"></script>
   <script src="js/events.js"></script>
   <script src="js/craft.js"></script>
   <script src="js/ui.js"></script>

@@ -37,6 +37,12 @@
         this.closeSettings();
         this.cb.onOpenPlanning();
       });
+      this.$("btn-open-town").addEventListener("click", () => this.cb.onOpenTown());
+      this.$("btn-open-town-settings").addEventListener("click", () => {
+        this.closeSettings();
+        this.cb.onOpenTown();
+      });
+      this._initTownModal();
       this._initPlanStudio();
       this.$("btn-blueprint-drawer").addEventListener("click", () => this.openSchedule());
       this.$("btn-drawer-close").addEventListener("click", () => this.closeSchedule());
@@ -190,6 +196,7 @@
       this.$("btn-plan-copy").addEventListener("click", () => {
         const st = this.cb.getState();
         const plan = st.plan || {};
+        const lot = st.selectedLot || { id: "C3", zoneShort: "住居60/200", covLimit: 60, farLimit: 200, lotM2: 120 };
         const code = window.PLAN_META ? window.PLAN_META.encodePlanCode(plan, st.styles) : "";
         const shareUrl = `${location.origin}${location.pathname}?p=${code}`;
         const shName = { rect: "長方形", l_shape: "L字(東)", l_west: "逆L字(西)" }[plan.shape] || "長方形";
@@ -215,9 +222,15 @@
         this._planStep = Math.min(2, this._planStep + 1);
         this.renderPlanStudio();
       });
-      this.$("btn-plan-approve").addEventListener("click", () => {
+      this.$("btn-plan-land").addEventListener("click", () => {
         this.closePlanStudio();
-        this.cb.onPlanApprove();
+        this.cb.onOpenTown();
+      });
+      this.$("btn-plan-approve").addEventListener("click", () => {
+        const ownerVal = (this.$("plan-owner-input") && this.$("plan-owner-input").value) || "";
+        const titleVal = (this.$("plan-title-input") && this.$("plan-title-input").value) || "";
+        this.closePlanStudio();
+        this.cb.onPlanApprove({ owner: ownerVal, title: titleVal });
       });
     }
 
@@ -262,6 +275,11 @@
       const st = this.cb.getState();
       const plan = st.plan || { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn" };
       const bp = st.bp;
+      const lot = st.selectedLot || { id: "C3", zoneShort: "住居60/200", covLimit: 60, farLimit: 200, lotM2: 120 };
+      const landChip = this.$("btn-plan-land");
+      if (landChip) landChip.textContent = `📍 ${lot.id}`;
+      const ownerInp = this.$("plan-owner-input");
+      if (ownerInp && !ownerInp.value && st.ownerNick) ownerInp.value = st.ownerNick;
       const diag = this.cb.getDiagnostics();
       const cv = this.$("plan-draw-canvas");
       const specSheet = this.$("plan-spec-sheet");
@@ -293,12 +311,13 @@
         const fhName = { none: "なし", electric: "電気式PTC", hotwater: "温水式LDK" }[plan.floorHeat || "none"];
         const vtName = { type3: "第3種換気", type1: "第1種全熱交換" }[plan.vent || "type3"];
         const smName = { grade3: "耐震等級3", damper: "耐震3＋制震ダンパー" }[plan.seismic || "grade3"];
+        const lot = st.selectedLot || { id: "C3", zoneShort: "住居60/200", covLimit: 60, farLimit: 200, lotM2: 120 };
         const code = window.PLAN_META ? window.PLAN_META.encodePlanCode(plan, st.styles) : "";
         specSheet.innerHTML = `
           <div class="spec-grid">
             <div class="spec-cell"><div class="spec-cell-lbl">設計ID（全5.6億通り）</div><div class="spec-cell-val" style="color:#a03824">${code}</div></div>
-            <div class="spec-cell"><div class="spec-cell-lbl">敷地面積 / 建ぺい率</div><div class="spec-cell-val">120.0m² / ${bp.coveragePct}%</div></div>
-            <div class="spec-cell"><div class="spec-cell-lbl">延床面積 / 容積率</div><div class="spec-cell-val">${bp.floorAreaM2}m² (${bp.tsubo}坪) / ${bp.farPct}%</div></div>
+            <div class="spec-cell"><div class="spec-cell-lbl">区画・敷地面積 / 建ぺい率</div><div class="spec-cell-val">${lot.id} ${lot.lotM2}m² / ${diag.cov}%（上限${lot.covLimit}%）</div></div>
+            <div class="spec-cell"><div class="spec-cell-lbl">延床面積 / 容積率</div><div class="spec-cell-val">${bp.floorAreaM2}m² (${bp.tsubo}坪) / ${diag.far}%（上限${lot.farLimit}%）</div></div>
             <div class="spec-cell"><div class="spec-cell-lbl">建物形状・階数・庭</div><div class="spec-cell-val">${shName}・${floors}F・${gdName}</div></div>
             <div class="spec-cell"><div class="spec-cell-lbl">屋根・駐車計画</div><div class="spec-cell-val">${rfName} / ${cpName}</div></div>
             <div class="spec-cell"><div class="spec-cell-lbl">床暖 / 24h換気 / 構造</div><div class="spec-cell-val">${fhName} / ${vtName} / ${smName}</div></div>
@@ -307,7 +326,7 @@
             ${(diag.lawChecks || []).map((l) => `
               <div class="spec-law-row">
                 <div><b>${l.title}</b><div style="color:var(--ink-muted);font-size:9.5px">${l.detail}</div></div>
-                <span style="color:var(--jade);font-weight:900;white-space:nowrap">${l.status}</span>
+                <span style="color:${l.status.includes("⚠") ? "#b91c1c" : "var(--jade)"};font-weight:900;white-space:nowrap">${l.status}</span>
               </div>
             `).join("")}
           </div>
@@ -350,6 +369,11 @@
       const st = this.cb.getState();
       const plan = st.plan || { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn" };
       const bp = st.bp;
+      const lot = st.selectedLot || { id: "C3", zoneShort: "住居60/200", covLimit: 60, farLimit: 200, lotM2: 120 };
+      const landChip = this.$("btn-plan-land");
+      if (landChip) landChip.textContent = `📍 ${lot.id}`;
+      const ownerInp = this.$("plan-owner-input");
+      if (ownerInp && !ownerInp.value && st.ownerNick) ownerInp.value = st.ownerNick;
       document.querySelectorAll(".plan-opts[data-plan-key]").forEach((grp) => {
         const k = grp.dataset.planKey;
         grp.querySelectorAll(".plan-opt").forEach((b) => {
@@ -375,16 +399,182 @@
         <span class="plan-metric-pill">概算 ¥${Math.round(diag.totalPlan / 10000).toLocaleString("ja-JP")}万</span>
       `;
       this.$("plan-summary").innerHTML = `
+        <b>区画・用途</b>：${lot.id}（${lot.zoneShort} / 敷地${lot.lotM2}m²）<br>
         <b>設計ID</b>：<span style="color:#a03824;font-weight:900">${code}</span>（全5.6億通り）<br>
         <b>形状・規模</b>：${shName}（${plan.floors}階建・${rfName}・${bp.floorAreaM2}m²）<br>
         <b>外観・庭</b>：${bp.getStyleItem(st.styles, "siding").name} ／ ${bp.getStyleItem(st.styles, "roof").name} ／ ${gdName}<br>
         <b>外構・駐車</b>：カーポート ${cpName} ／ ${bp.getStyleItem(st.styles, "tree").name}<br>
         <b>快適・設備</b>：床暖 ${fhName} ／ 24h換気 ${vtName} ／ ${bp.getStyleItem(st.styles, "insul").name}<br>
-        <b>構造・耐震</b>：${smName}（建ぺい${bp.coveragePct}% / 容積${bp.farPct}%）<br>
-        <b>概算見積</b>：¥${Math.round(diag.totalPlan).toLocaleString("ja-JP")}
+        <b>構造・耐震</b>：${smName}（建ぺい${diag.cov}%/${lot.covLimit}%・容積${diag.far}%/${lot.farLimit}%）<br>
+        <b>概算見積</b>：¥${Math.round(diag.totalPlan).toLocaleString("ja-JP")}（建物本体）
+        ${(diag.cov > lot.covLimit || diag.far > lot.farLimit) ? "<br><b style='color:#b91c1c'>⚠ 用途地域の建ぺい率/容積率を超過しています！階数・形状を見直すか別の区画を選んでください</b>" : ""}
         ${plan.floors === 3 ? "<br><b style='color:var(--indigo)'>※法20条：3階建ては許容応力度計算（構造計算）対象</b>" : ""}
       `;
       this.renderPlanDrawing();
+    }
+
+    // ---- Open-World Town Map Modal ----
+    _initTownModal() {
+      const cv = this.$("town-canvas");
+      if (!cv) return;
+      let drag = null;
+      cv.addEventListener("pointerdown", (e) => {
+        cv.setPointerCapture(e.pointerId);
+        drag = { sx: e.clientX, sy: e.clientY, cx: this._town ? this._town.camX : 0, cy: this._town ? this._town.camY : 0, moved: 0 };
+      });
+      cv.addEventListener("pointermove", (e) => {
+        if (!drag || !this._town) return;
+        const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+        drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+        this._town.camX = M3.clamp(drag.cx + dx, -220, 220);
+        this._town.camY = M3.clamp(drag.cy + dy, -180, 180);
+        this._town.drawMap(cv, this.bp);
+      });
+      const end = (e) => {
+        if (!drag || !this._town) return;
+        const wasTap = drag.moved < 9;
+        drag = null;
+        if (wasTap) {
+          const hit = this._town.hitTest(cv, e.clientX, e.clientY);
+          if (hit) {
+            this._town.selectedLotId = hit;
+            this.renderTownModal();
+          }
+        }
+      };
+      cv.addEventListener("pointerup", end);
+      cv.addEventListener("pointercancel", () => { drag = null; });
+      window.addEventListener("resize", () => {
+        if (!this.$("town-modal").classList.contains("hidden") && this._town) this._town.drawMap(cv, this.bp);
+      });
+
+      this.$("btn-town-zin").addEventListener("click", () => {
+        if (!this._town) return;
+        this._town.zoom = Math.min(1.9, this._town.zoom + 0.22);
+        this._town.drawMap(cv, this.bp);
+      });
+      this.$("btn-town-zout").addEventListener("click", () => {
+        if (!this._town) return;
+        this._town.zoom = Math.max(0.75, this._town.zoom - 0.22);
+        this._town.drawMap(cv, this.bp);
+      });
+      this.$("btn-town-zrst").addEventListener("click", () => {
+        if (!this._town) return;
+        this._town.camX = 0; this._town.camY = 0; this._town.zoom = 1.0;
+        this._town.drawMap(cv, this.bp);
+      });
+      this.$("btn-town-close").addEventListener("click", () => this.closeTownModal());
+      this.$("btn-town-config").addEventListener("click", () => {
+        this.$("town-config-box").classList.toggle("hidden");
+        if (this._town) {
+          this.$("town-nick-input").value = this._town.nick || "";
+          this.$("town-api-input").value = this._town.apiUrl || "";
+        }
+      });
+      this.$("btn-town-cfg-save").addEventListener("click", async () => {
+        if (!this._town) return;
+        this._town.setNick(this.$("town-nick-input").value);
+        this._town.setApiUrl(this.$("town-api-input").value);
+        this.$("town-config-box").classList.add("hidden");
+        await this._town.fetchTown();
+        this.renderTownModal();
+      });
+      this.$("btn-town-cfg-clear").addEventListener("click", async () => {
+        if (!this._town) return;
+        this._town.setApiUrl("");
+        this.$("town-api-input").value = "";
+        this.$("town-config-box").classList.add("hidden");
+        await this._town.fetchTown();
+        this.renderTownModal();
+      });
+      this.$("btn-town-refresh").addEventListener("click", async () => {
+        if (!this._town) return;
+        await this._town.fetchTown();
+        this.renderTownModal();
+      });
+    }
+
+    async openTownModal(town) {
+      this._town = town;
+      this.$("title-screen").classList.add("hidden");
+      this.$("hud").classList.add("hidden");
+      this.$("plan-studio").classList.add("hidden");
+      this.$("town-modal").classList.remove("hidden");
+      this.renderTownModal();
+      requestAnimationFrame(() => this._town && this._town.drawMap(this.$("town-canvas"), this.bp));
+      if (town.isOnlineMode()) {
+        await town.fetchTown();
+        this.renderTownModal();
+      }
+    }
+
+    closeTownModal() {
+      this.$("town-modal").classList.add("hidden");
+      const st = this.cb.getState();
+      if (st.inPlanning) this.$("plan-studio").classList.remove("hidden");
+      else if (st.inTitle) this.$("title-screen").classList.remove("hidden");
+      else this.$("hud").classList.remove("hidden");
+    }
+
+    renderTownModal() {
+      if (!this._town) return;
+      const badge = this.$("town-mode-badge");
+      if (this._town.isOnlineMode()) {
+        badge.textContent = this._town.synced ? "シート共有中" : "同期エラー";
+        badge.classList.toggle("online", this._town.synced);
+      } else {
+        badge.textContent = "ローカル街";
+        badge.classList.remove("online");
+      }
+      this._town.drawMap(this.$("town-canvas"), this.bp);
+      const lot = this._town.getLot(this._town.selectedLotId);
+      const rec = this._town.getRecord(lot.id);
+      const card = this.$("town-lot-card");
+      if (!rec) {
+        card.innerHTML = `
+          <div class="tlot-top">
+            <span class="tlot-id">📍 区画 ${lot.id}（空き地・${lot.tag}）</span>
+            <span class="tlot-zone">${lot.zoneName} (${lot.covLimit}/${lot.farLimit})</span>
+          </div>
+          <div class="tlot-info">敷地 <b>${lot.lotM2}m²</b> ／ ${lot.roadDir} ／ 土地参考価格 <b>¥${lot.landPriceMan.toLocaleString("ja-JP")}万</b></div>
+          <div class="tlot-actions">
+            <button id="btn-lot-build" class="btn-primary" type="button">🏡 この土地を選んで設計へ進む</button>
+          </div>
+        `;
+        card.querySelector("#btn-lot-build").addEventListener("click", () => {
+          this.$("town-modal").classList.add("hidden");
+          this.cb.onSelectLot(lot.id);
+        });
+      } else {
+        const statusTxt = rec.status === "done" ? "完成済" : "建築中";
+        card.innerHTML = `
+          <div class="tlot-top">
+            <span class="tlot-id">🏠 ${rec.title}（${lot.id}・${statusTxt}）</span>
+            <span class="tlot-zone">${lot.zoneShort}</span>
+          </div>
+          <div class="tlot-info">施主：<b>${rec.owner}</b> ／ 設計ID：<b>${rec.code || "—"}</b> ／ ♥ <b>${rec.likes || 0}</b></div>
+          <div class="tlot-actions">
+            <button id="btn-lot-like" class="btn-chip btn-chip-warm" type="button">♥ いいね</button>
+            ${rec.code ? `<button id="btn-lot-view" class="btn-chip btn-chip-indigo" type="button">📐 この設計を見る</button>` : ""}
+            <button id="btn-lot-build" class="btn-primary" type="button">この区画で建てる</button>
+          </div>
+        `;
+        card.querySelector("#btn-lot-like").addEventListener("click", async () => {
+          await this._town.likePlot(lot.id);
+          this.renderTownModal();
+        });
+        const vBtn = card.querySelector("#btn-lot-view");
+        if (vBtn) {
+          vBtn.addEventListener("click", () => {
+            this.$("town-modal").classList.add("hidden");
+            this.cb.onInspectTownPlot(lot.id, rec);
+          });
+        }
+        card.querySelector("#btn-lot-build").addEventListener("click", () => {
+          this.$("town-modal").classList.add("hidden");
+          this.cb.onSelectLot(lot.id);
+        });
+      }
     }
 
     _initPwaInstall() {
@@ -709,7 +899,7 @@
         lawBox.innerHTML = d.lawChecks.map((lc) => `
           <div class="law-row">
             <span><b>${lc.title}</b>：${lc.detail}</span>
-            <span class="law-badge">${lc.status}</span>
+            <span class="law-badge" style="${lc.status.includes("⚠") ? "background:rgba(185,28,28,0.14);color:#b91c1c;" : ""}">${lc.status}</span>
           </div>
         `).join("");
       }

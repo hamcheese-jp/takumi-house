@@ -10,6 +10,9 @@
       this.engine = new Engine3D(this.canvas);
       this.plan = { shape: "rect", floors: 2, roofType: "gable", carport: "none", garden: "lawn", floorHeat: "none", vent: "type3", seismic: "grade3" };
       this.bp = buildBlueprints(this.plan);
+      this.town = window.TownManager ? new TownManager() : null;
+      this.selectedLotId = (this.town && this.town.selectedLotId) || "C3";
+      this.houseTitle = "マイホーム";
       this.inPlanning = false;
       this.craneYaw = 0; // live 3D mobile crane boom swing
       this.craneDrop = 0.25; // live 3D cable extension
@@ -78,10 +81,13 @@
       this.keys = new Set();
 
       this.ui = new GameUI(this.bp, {
-        onStartNew: () => this.openPlanning(),
+        onStartNew: () => this.openTown(),
+        onOpenTown: () => this.openTown(),
+        onSelectLot: (lotId) => this.selectLotAndPlan(lotId),
+        onInspectTownPlot: (lotId, rec) => this.inspectTownPlot(lotId, rec),
         onOpenPlanning: () => this.openPlanning(),
         onPlanChange: (patch, stylePatch) => this.applyPlanPreview(patch, stylePatch),
-        onPlanApprove: () => this.approvePlanAndStart(),
+        onPlanApprove: (meta) => this.approvePlanAndStart(meta),
         onContinue: () => this.continueGame(),
         onFocusNext: () => this.focusRemaining(),
         onAutoStep: () => this.autoFinishSubstep(),
@@ -214,7 +220,9 @@
           satisfaction: this.satisfaction,
           hasCat: this.hasCat,
           plan: this.plan,
-          v: 4,
+          lotId: this.selectedLotId,
+          houseTitle: this.houseTitle,
+          v: 5,
         }));
       } catch {}
     }
@@ -247,6 +255,11 @@
         if (typeof data.hasCat === "boolean") this.hasCat = data.hasCat;
         if (typeof data.quality === "number") this.quality = data.quality;
         if (typeof data.eventCost === "number") this.eventCost = data.eventCost;
+        if (typeof data.lotId === "string") {
+          this.selectedLotId = data.lotId;
+          if (this.town) this.town.selectedLotId = data.lotId;
+        }
+        if (typeof data.houseTitle === "string") this.houseTitle = data.houseTitle;
         if (typeof data.days === "number") this.days = data.days;
         if (typeof data.timeOfDay === "number") this.engine.timeOfDay = data.timeOfDay;
         this._syncCursorToBuilt();
@@ -317,6 +330,32 @@
       this.showScaffolding = false;
     }
 
+    openTown() {
+      soundFX.unlock(); soundFX.play("pop");
+      if (this.town) this.ui.openTownModal(this.town);
+      else this.openPlanning();
+    }
+
+    selectLotAndPlan(lotId) {
+      soundFX.unlock(); soundFX.play("pop");
+      this.selectedLotId = lotId;
+      if (this.town) this.town.selectedLotId = lotId;
+      this.openPlanning();
+    }
+
+    inspectTownPlot(lotId, rec) {
+      if (!rec || !rec.code || !window.PLAN_META) return;
+      const decoded = window.PLAN_META.decodePlanCode(rec.code);
+      if (!decoded) return;
+      this.selectedLotId = lotId;
+      if (this.town) this.town.selectedLotId = lotId;
+      this.plan = { ...this.plan, ...decoded.plan };
+      this.styles = { ...this._defaultStyles(), ...decoded.styles };
+      this.bp = buildBlueprints(this.plan);
+      this.ui.bp = this.bp;
+      this.openPlanning();
+    }
+
     openPlanning() {
       soundFX.unlock(); soundFX.play("pop");
       this.inTitle = false;
@@ -348,7 +387,7 @@
       this._framePlanCamera();
     }
 
-    approvePlanAndStart() {
+    approvePlanAndStart(meta = {}) {
       soundFX.unlock(); soundFX.play("stage_complete");
       const chosenStyles = { ...this.styles };
       this.inPlanning = false;
@@ -360,14 +399,20 @@
       this.ui.hideTitle();
       this.resetCamera(true);
       this.refreshUI();
-      this.ui.showBanner("建築確認済！着工", "1. 遣り方・縄張り", "カスタムプランの建築を土台から始めましょう！");
+      if (this.town) {
+        if (meta.owner) this.town.setNick(meta.owner);
+        this.houseTitle = (meta.title || "").trim() || `${this.bp.getStyleItem(this.styles, "siding").name}の家`;
+        const code = window.PLAN_META ? window.PLAN_META.encodePlanCode(this.plan, this.styles) : "";
+        this.town.savePlot(this.selectedLotId, { owner: this.town.nick, title: this.houseTitle, code, status: "building" });
+      }
+      this.ui.showBanner("建築確認済！着工", `区画 ${this.selectedLotId}・遣り方`, "カスタムプランの建築を土台から始めましょう！");
       this.badges.push("建築確認済");
       this.saveGame();
       this._queueEvents(0, 0, "before");
     }
 
     startNew() {
-      this.openPlanning();
+      this.openTown();
     }
 
     continueGame() {
@@ -419,8 +464,10 @@
     }
 
     getUiState() {
+      const selectedLot = this.town ? this.town.getLot(this.selectedLotId) : { id: "C3", zoneShort: "住居60/200", covLimit: 60, farLimit: 200, lotM2: 120 };
       return {
-        plan: this.plan, bp: this.bp,
+        plan: this.plan, bp: this.bp, selectedLot, inTitle: this.inTitle, inPlanning: this.inPlanning,
+        ownerNick: (this.town && this.town.nick) || "",
         stageIdx: this.stageIdx, subIdx: this.subIdx, built: this.built, allDone: this.allDone,
         quality: this.quality, cost: this.cost, days: this.days, viewMode: this.viewMode,
         showScaffolding: this.showScaffolding, autoOrbit: this.autoOrbit,
@@ -659,10 +706,12 @@
       const floorHeatLabel = { none: "なし", electric: "電気PTC", hotwater: "温水式" }[this.plan.floorHeat || "none"];
       const ventLabel = this.plan.vent === "type1" ? "第1種全熱" : "第3種換気";
 
-      const cov = this.bp.coveragePct || 36.8;
-      const far = this.bp.farPct || 66.2;
+      const lot = this.town ? this.town.getLot(this.selectedLotId) : { id: "C3", zoneName: "第一種住居", covLimit: 60, farLimit: 200, lotM2: 120.0 };
+      const fp = this.bp.footprintM2 || 39.7;
+      const cov = Math.round((fp / lot.lotM2) * 1000) / 10;
+      const far = Math.round(((fp * (this.plan.floors || 2)) / lot.lotM2) * 1000) / 10;
       const lawChecks = [
-        { title: "建ぺい率 / 容積率（法52・53条）", detail: `${cov}%（上限60%想定）/ ${far}%（上限200%想定）`, status: cov <= 60 && far <= 200 ? "✓ 適合" : "⚠ 要確認" },
+        { title: "建ぺい率 / 容積率（法52・53条）", detail: `区画${lot.id} (${lot.zoneName})：${cov}%/上限${lot.covLimit}%・${far}%/上限${lot.farLimit}%`, status: cov <= lot.covLimit && far <= lot.farLimit ? "✓ 適合" : "⚠ 要確認" },
         { title: "24時間換気設備（法28条の2）", detail: `${ventLabel}（換気回数 0.5回/h以上確保）`, status: "✓ 適合" },
         { title: "採光有効面積（法28条）", detail: "南面大開口サッシ等により居室床の1/7以上", status: "✓ 適合" },
         { title: "階段寸法（施行令23条）", detail: this.plan.floors === 1 ? "平屋建（階段該当なし）" : "蹴上219mm(≤230)・踏面250mm(≥150)", status: "✓ 適合" },
@@ -721,7 +770,7 @@
 
       return {
         ua, insulGrade, zehTag, cVal, seismicMargin, seismicLabel, roofName: roof.name,
-        floorHeatLabel, ventLabel, lawChecks,
+        floorHeatLabel, ventLabel, lawChecks, cov, far,
         hasSolar: !!roof.hasSolar, pvKw, pvSavings,
         floorAreaM2: this.bp.floorAreaM2 || 79.5,
         tsubo: this.bp.tsubo || 24.0,
@@ -854,6 +903,10 @@
         if (nextStage >= this.bp.stages.length) {
           this.allDone = true;
           this.showScaffolding = false;
+          if (this.town && window.PLAN_META) {
+            const code = window.PLAN_META.encodePlanCode(this.plan, this.styles);
+            this.town.savePlot(this.selectedLotId, { owner: this.town.nick, title: this.houseTitle, code, status: "done" });
+          }
           this.viewMode = "full";
           this.engine.cam.tYaw = 0.62; this.engine.cam.tPitch = 0.42;
           this.engine.cam.tDist = 18.8; this.engine.cam.tTarget = [0, 2.3, 0.4];
